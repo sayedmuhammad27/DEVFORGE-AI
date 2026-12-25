@@ -105,8 +105,9 @@ class OperationsController extends Controller
         $settings = CompanySetting::query()->orderBy('group')->orderBy('setting_key')->get();
         $telegramTokenSet = CompanySetting::hasSecret('telegram_bot_token');
         $telegramSecretSet = CompanySetting::hasSecret('telegram_webhook_secret');
+        $workflowSecretSet = CompanySetting::hasSecret('workflow_tick_secret');
 
-        return view('settings.index', compact('settings', 'telegramTokenSet', 'telegramSecretSet'));
+        return view('settings.index', compact('settings', 'telegramTokenSet', 'telegramSecretSet', 'workflowSecretSet'));
     }
 
     public function updateSettings(Request $request, AuditService $audit): RedirectResponse
@@ -120,6 +121,7 @@ class OperationsController extends Controller
             'telegram_allowed_user_ids' => ['nullable', 'string', 'max:500'],
             'telegram_bot_token' => ['nullable', 'string', 'max:255'],
             'telegram_webhook_secret' => ['nullable', 'string', 'max:255'],
+            'workflow_tick_secret' => ['nullable', 'string', 'max:255'],
             'figcraft_mcp_url' => ['nullable', 'url', 'max:255'],
         ]);
 
@@ -140,9 +142,12 @@ class OperationsController extends Controller
         if (filled($data['telegram_webhook_secret'] ?? null)) {
             CompanySetting::setSecret('telegram_webhook_secret', trim((string) $data['telegram_webhook_secret']), 'integrations', 'Encrypted webhook secret header.');
         }
+        if (filled($data['workflow_tick_secret'] ?? null)) {
+            CompanySetting::setSecret('workflow_tick_secret', trim((string) $data['workflow_tick_secret']), 'integrations', 'Encrypted secret header for POST /api/workflow/tick.');
+        }
 
         $safeAudit = $data;
-        unset($safeAudit['telegram_bot_token'], $safeAudit['telegram_webhook_secret']);
+        unset($safeAudit['telegram_bot_token'], $safeAudit['telegram_webhook_secret'], $safeAudit['workflow_tick_secret']);
         $audit->recordUserAction($request->user(), 'settings.updated', 'company_setting', null, 'high', $safeAudit);
 
         return back()->with('status', 'Company settings updated.');

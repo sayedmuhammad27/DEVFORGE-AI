@@ -44,14 +44,17 @@ class ProjectController extends Controller
             $data['stack'],
         );
 
+        $project->forceFill(['auto_mode' => $request->boolean('auto_mode', true)])->save();
+
         return redirect()->route('projects.show', $project)
-            ->with('status', "Project {$project->code} submitted to CEO Agent.");
+            ->with('status', "Project {$project->code} submitted to CEO Agent.".($project->auto_mode ? ' Auto mode enabled.' : ''));
     }
 
     public function show(Project $project): View
     {
         $project->load([
             'creator',
+            'pendingQuestionAgent',
             'environments.deploymentLogs',
             'repositories',
             'tasks.assignedAgent',

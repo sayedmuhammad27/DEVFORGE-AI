@@ -323,20 +323,25 @@ class ModelGateway
 
     private function rollUpDailyUsage(Agent $agent, ?Project $project, bool $success, int $tokens, float $cost): void
     {
-        $row = AgentUsage::query()->firstOrCreate(
-            [
+        $today = now()->toDateString();
+        $row = AgentUsage::query()
+            ->where('agent_id', $agent->id)
+            ->when($project, fn ($q) => $q->where('project_id', $project->id), fn ($q) => $q->whereNull('project_id'))
+            ->whereDate('usage_date', $today)
+            ->first();
+
+        if (! $row) {
+            $row = AgentUsage::query()->create([
                 'agent_id' => $agent->id,
                 'project_id' => $project?->id,
-                'usage_date' => now()->toDateString(),
-            ],
-            [
+                'usage_date' => $today,
                 'runs_count' => 0,
                 'success_count' => 0,
                 'failed_count' => 0,
                 'tokens_total' => 0,
                 'estimated_cost_usd' => 0,
-            ]
-        );
+            ]);
+        }
 
         $row->increment('runs_count');
         $row->increment($success ? 'success_count' : 'failed_count');

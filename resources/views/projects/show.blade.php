@@ -1,14 +1,29 @@
 <x-layouts.app :title="$project->name">
+    @php
+        $hasPendingApproval = $project->approvals->where('status', 'pending')->isNotEmpty();
+        $canAutoTick = $project->auto_mode && ! $project->awaiting_director_input && ! $hasPendingApproval && ! in_array($project->status, ['delivered', 'archived'], true);
+    @endphp
+
     <x-page-header :title="$project->name" :description="$project->code.' / Phase '.$project->phase.' ('.$project->phaseLabel().') / Stack: '.$project->stack">
         <x-slot:actions>
             <x-status-badge :variant="$project->status === 'blocked' ? 'error' : 'accent'">{{ ucfirst($project->status) }}</x-status-badge>
+            <x-status-badge :variant="$project->auto_mode ? 'working' : 'idle'">{{ $project->auto_mode ? 'Auto: ON' : 'Auto: Paused' }}</x-status-badge>
+            <form method="POST" action="{{ route('workflow.advance', $project) }}">
+                @csrf
+                <x-button type="submit" size="sm">Run Next Step</x-button>
+            </form>
+            <form method="POST" action="{{ route('workflow.auto-mode', $project) }}">
+                @csrf
+                @method('PATCH')
+                <x-button type="submit" variant="secondary" size="sm">{{ $project->auto_mode ? 'Pause Auto' : 'Resume Auto' }}</x-button>
+            </form>
             <form method="POST" action="{{ route('projects.evaluate-ceo', $project) }}">
                 @csrf
                 <x-button type="submit" variant="dark" size="sm">Run CEO Evaluation</x-button>
             </form>
             <form method="POST" action="{{ route('projects.generate-plan', $project) }}">
                 @csrf
-                <x-button type="submit" size="sm">Generate PM Task Plan</x-button>
+                <x-button type="submit" variant="secondary" size="sm">Generate PM Task Plan</x-button>
             </form>
             <form method="POST" action="{{ route('projects.pm-report', $project) }}">
                 @csrf
@@ -16,6 +31,21 @@
             </form>
         </x-slot:actions>
     </x-page-header>
+
+    @if ($project->awaiting_director_input)
+        <div role="alert" class="mb-4 rounded-[10px] border border-[#78350F] bg-[#271705] px-4 py-3 text-sm text-[#FBBF24]">
+            <p class="font-semibold">Awaiting Human Director Input ({{ $project->pendingQuestionAgent?->name ?? 'AI Agent' }})</p>
+            <p class="mt-1 text-xs text-[#FDE68A]">{{ $project->pending_question }}</p>
+            <p class="mt-1 text-[11px] text-[#CBD5E1]">Reply naturally on Telegram to answer this suggestion/question and automatically resume the pipeline.</p>
+        </div>
+    @endif
+
+    @if ($canAutoTick)
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#166534] bg-[#052E16] px-4 py-2 text-xs text-[#4ADE80]">
+            <span id="auto-tick-status">Auto-step active: executing next ready agent every 20s while this page stays open.</span>
+            <button type="button" id="auto-tick-stop-btn" class="min-h-[32px] rounded-md border border-[#166534] bg-[#0D0E12] px-2.5 text-[11px] font-semibold text-[#F4F4F5] hover:bg-[#181A22]">Stop Live Polling</button>
+        </div>
+    @endif
 
     @if ($project->hasCriticalReleaseBlocker())
         <div role="alert" class="mb-6 rounded-[10px] border border-[#7F1D1D] bg-[#2B0B0E] px-4 py-3 text-sm text-[#F87171]">
@@ -154,4 +184,55 @@
             </x-panel>
         </div>
     </div>
+
+    @if ($canAutoTick)
+        @push('scripts')
+        <script>
+            (function () {
+                const statusEl = document.getElementById('auto-tick-status');
+                const stopBtn = document.getElementById('auto-tick-stop-btn');
+                let timer = null;
+                let busy = false;
+                let stopped = false;
+
+                async function runTick() {
+                    if (busy || stopped) return;
+                    busy = true;
+                    if (statusEl) statusEl.textContent = 'Running next agent step...';
+                    try {
+                        const res = await fetch('{{ route('workflow.advance', $project) }}', {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                'Accept': 'application/json',
+                            },
+                        });
+                        const data = await res.json();
+                        if (!res.ok || data.awaiting_director_input || ['awaiting_approval', 'awaiting_input', 'delivered', 'blocked', 'error'].includes(data.status)) {
+                            stopped = true;
+                            if (timer) clearInterval(timer);
+                            if (statusEl) statusEl.textContent = data.message || `Stopped (${data.status}). Reloading...`;
+                            setTimeout(() => window.location.reload(), 1200);
+                            return;
+                        }
+                        if (statusEl) statusEl.textContent = `Completed step (${data.task_code || data.status}). Refreshing...`;
+                        setTimeout(() => window.location.reload(), 900);
+                    } catch {
+                        if (statusEl) statusEl.textContent = 'Auto-step request delayed. Retrying in 20s...';
+                    } finally {
+                        busy = false;
+                    }
+                }
+
+                stopBtn?.addEventListener('click', () => {
+                    stopped = true;
+                    if (timer) clearInterval(timer);
+                    if (statusEl) statusEl.textContent = 'Live browser polling paused.';
+                });
+
+                timer = setInterval(runTick, 20000);
+            })();
+        </script>
+        @endpush
+    @endif
 </x-layouts.app>

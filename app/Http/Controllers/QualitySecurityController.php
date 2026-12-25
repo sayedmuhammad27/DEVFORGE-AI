@@ -71,9 +71,10 @@ class QualitySecurityController extends Controller
             $data['summary'] ?? null,
             $data['figcraft_ref'] ?? null,
             $request->user(),
+            $request->boolean('use_ai', false),
         );
 
-        return back()->with('status', "UI/UX Designer drew sketch v{$sketch->version}: {$sketch->title}.");
+        return back()->with('status', "UI/UX Designer drew sketch v{$sketch->version} ({$sketch->source_mode}): {$sketch->title}.");
     }
 
     public function submitDesignFeedback(Request $request, DesignSketch $sketch, OfficeActivityService $activity): RedirectResponse

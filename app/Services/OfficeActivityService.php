@@ -158,11 +158,12 @@ class OfficeActivityService
         ?string $summary = null,
         ?string $figcraftRef = null,
         ?User $actor = null,
+        bool $useLlm = false,
     ): DesignSketch {
         $designer = Agent::query()->where('slug', 'ui-ux-designer')->first();
         $sketchTitle = trim($title ?: ($project ? $project->name.' Initial Wireframe' : 'Initial Interface Wireframe'));
         $sketchSummary = trim($summary ?: ($project
-            ? "Initial structural sketch derived from brief {$project->code}. Ready for FigCraft refinement and Human Director critique."
+            ? "Initial structural sketch derived from brief {$project->code}. Ready for Human Director critique."
             : 'Initial layout draft on Design Board ready for Director revision feedback.'));
 
         $version = DesignSketch::query()
@@ -170,15 +171,27 @@ class OfficeActivityService
             ->where('title', $sketchTitle)
             ->count() + 1;
 
+        $sourceMode = 'wireframe_draft';
         $canvasData = $this->buildWireframeBlueprint($sketchTitle, $project);
+
+        if ($useLlm && $designer) {
+            $generated = $this->generateLlmWireframeBlueprint($designer, $sketchTitle, $sketchSummary, $project);
+            if ($generated !== null) {
+                $canvasData = $generated['canvas_data'];
+                $sketchSummary = $generated['summary'] !== '' ? $generated['summary'] : $sketchSummary;
+                $sourceMode = 'llm_ui_ux_pro_max';
+            } else {
+                $sketchSummary .= ' (Fallback structural draft: AI wireframe output unavailable or invalid JSON.)';
+            }
+        }
 
         $sketch = DesignSketch::query()->create([
             'project_id' => $project?->id,
             'agent_id' => $designer?->id,
             'title' => $sketchTitle,
-            'summary' => $sketchSummary,
+            'summary' => mb_substr($sketchSummary, 0, 2000),
             'canvas_data' => $canvasData,
-            'source_mode' => 'wireframe_draft',
+            'source_mode' => $sourceMode,
             'figcraft_ref' => $figcraftRef ? trim($figcraftRef) : null,
             'version' => $version,
             'status' => 'draft',
@@ -193,7 +206,7 @@ class OfficeActivityService
             ProjectPhase::DESIGN->value,
             'design.sketch_created',
             'info',
-            "UI/UX Designer drafted sketch v{$version}: {$sketchTitle}",
+            "UI/UX Designer drafted sketch v{$version} ({$sourceMode}): {$sketchTitle}",
             $designer,
             $actor,
         );
@@ -346,6 +359,102 @@ class OfficeActivityService
         }
 
         return implode("\n", $lines);
+    }
+
+    /** @return array{canvas_data:array<string, mixed>, summary:string}|null */
+    private function generateLlmWireframeBlueprint(Agent $designer, string $title, string $summary, ?Project $project): ?array
+    {
+        $gateway = app(ModelGateway::class);
+        $briefText = $project ? mb_substr((string) $project->brief, 0, 1800) : $summary;
+
+        $prompt = implode("\n\n", [
+            "Design a wireframe layout for '{$title}' strictly following UI UX Pro Max rules:",
+            '- Polarity matches project brief (dark obsidian default for dev/ops tools, clean light for consumer/editorial when requested).',
+            '- WCAG AA contrast >= 4.5:1 between text and surfaces. Max 3 core neutrals + 1 deliberate accent color.',
+            '- Clear hierarchy, responsive grid regions, readable font pairing (no generic clutter).',
+            "Project Brief / Notes:\n{$briefText}",
+            'Return STRICT JSON ONLY (no prose outside JSON) with exact structure:',
+            '{"summary":"1-2 sentences describing layout & UX rationale","palette":{"bg":"#0B0C10","surface":"#161922","text":"#F4F4F5","muted":"#A1A1AA","accent":"#FB923C"},"typography":{"heading":"Plus Jakarta Sans","body":"Plus Jakarta Sans"},"components":["Top Bar","KPI Strip","Primary Form"],"blocks":[{"x":16,"y":16,"w":608,"h":42,"label":"Header + CTA","tone":"dark"}]}',
+            'Rules for blocks: 4 to 8 rectangles fitting strictly inside canvas w=640, h=360 (0<=x, y; x+w<=640; y+h<=360; w>=40; h>=24). tone must be dark, panel, or accent.',
+        ]);
+
+        try {
+            $res = $gateway->invoke($designer, $prompt, $project);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! $res['ok'] || ! filled($res['content'])) {
+            return null;
+        }
+
+        $raw = trim((string) $res['content']);
+        if (preg_match('/\{[\s\S]*\}/', $raw, $m)) {
+            $raw = $m[0];
+        }
+
+        $decoded = json_decode($raw, true);
+        if (! is_array($decoded) || ! isset($decoded['blocks']) || ! is_array($decoded['blocks'])) {
+            return null;
+        }
+
+        $blocks = [];
+        foreach (array_slice($decoded['blocks'], 0, 10) as $b) {
+            if (! is_array($b)) {
+                continue;
+            }
+            $x = max(0, min(600, (int) ($b['x'] ?? 0)));
+            $y = max(0, min(336, (int) ($b['y'] ?? 0)));
+            $w = max(40, min(640 - $x, (int) ($b['w'] ?? 120)));
+            $h = max(24, min(360 - $y, (int) ($b['h'] ?? 40)));
+            $tone = in_array($b['tone'] ?? 'panel', ['dark', 'panel', 'accent'], true) ? $b['tone'] : 'panel';
+            $label = mb_substr(trim(strip_tags((string) ($b['label'] ?? 'Region'))), 0, 48);
+
+            $blocks[] = ['x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'label' => $label, 'tone' => $tone];
+        }
+
+        if (count($blocks) < 3) {
+            return null;
+        }
+
+        $sanitizeHex = static function (mixed $val, string $fallback): string {
+            $str = is_string($val) ? trim($val) : '';
+
+            return preg_match('/^#[0-9a-fA-F]{6}$/', $str) ? strtoupper($str) : $fallback;
+        };
+
+        $pal = is_array($decoded['palette'] ?? null) ? $decoded['palette'] : [];
+        $typo = is_array($decoded['typography'] ?? null) ? $decoded['typography'] : [];
+        $components = [];
+        foreach (array_slice((array) ($decoded['components'] ?? []), 0, 10) as $comp) {
+            if (is_string($comp) && trim($comp) !== '') {
+                $components[] = mb_substr(trim(strip_tags($comp)), 0, 40);
+            }
+        }
+
+        return [
+            'summary' => mb_substr(trim(strip_tags((string) ($decoded['summary'] ?? ''))), 0, 600),
+            'canvas_data' => [
+                'canvas' => ['w' => 640, 'h' => 360],
+                'header' => [
+                    'title' => mb_substr($title, 0, 42),
+                    'subtitle' => $project ? "{$project->code} / UI UX Pro Max AI Wireframe" : 'UI UX Pro Max AI Wireframe',
+                ],
+                'palette' => [
+                    'bg' => $sanitizeHex($pal['bg'] ?? null, '#0B0C10'),
+                    'surface' => $sanitizeHex($pal['surface'] ?? null, '#161922'),
+                    'text' => $sanitizeHex($pal['text'] ?? null, '#F4F4F5'),
+                    'muted' => $sanitizeHex($pal['muted'] ?? null, '#A1A1AA'),
+                    'accent' => $sanitizeHex($pal['accent'] ?? null, '#FB923C'),
+                ],
+                'typography' => [
+                    'heading' => mb_substr(trim(strip_tags((string) ($typo['heading'] ?? 'Plus Jakarta Sans'))), 0, 40),
+                    'body' => mb_substr(trim(strip_tags((string) ($typo['body'] ?? 'Plus Jakarta Sans'))), 0, 40),
+                ],
+                'components' => $components,
+                'blocks' => $blocks,
+            ],
+        ];
     }
 
     /** @return array<string, mixed> */

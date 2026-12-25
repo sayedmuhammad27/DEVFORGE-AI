@@ -20,9 +20,16 @@
                     <input id="name" name="name" type="text" value="{{ old('name') }}" required placeholder="Inventory Management Portal" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 text-sm text-[#F4F4F5] placeholder:text-[#71717A]">
                 </div>
                 <div>
-                    <label for="brief" class="block text-xs font-medium text-[#F4F4F5]">Project brief</label>
-                    <textarea id="brief" name="brief" rows="5" required placeholder="Describe goals, core features, user roles, and constraints..." class="mt-1 block w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 py-2 text-sm text-[#F4F4F5] placeholder:text-[#71717A]">{{ old('brief') }}</textarea>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label for="brief" class="block text-xs font-medium text-[#F4F4F5]">Project brief</label>
+                        <button type="button" id="fill-brief-template-btn" class="text-[11px] font-semibold text-[#FB923C] hover:underline">Fill Complete 12-Agent Template</button>
+                    </div>
+                    <textarea id="brief" name="brief" rows="6" required placeholder="Describe goals, core features, user roles, and constraints..." class="mt-1 block w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 py-2 text-sm text-[#F4F4F5] placeholder:text-[#71717A]">{{ old('brief') }}</textarea>
                 </div>
+                <label for="auto_mode" class="flex min-h-[36px] items-center gap-2 text-xs text-[#F4F4F5]">
+                    <input id="auto_mode" name="auto_mode" type="checkbox" value="1" checked class="h-4 w-4 accent-[#FB923C]">
+                    <span>Full Auto mode (advance agents step-by-step and ask Director via Telegram on decisions/approvals)</span>
+                </label>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label for="priority" class="block text-xs font-medium text-[#F4F4F5]">Priority</label>
@@ -41,6 +48,58 @@
                 <x-button type="submit" size="touch" class="w-full">Submit Brief to CEO</x-button>
             </form>
         </x-panel>
+
+        @push('scripts')
+        <script>
+            document.getElementById('fill-brief-template-btn')?.addEventListener('click', function () {
+                const briefEl = document.getElementById('brief');
+                if (!briefEl) return;
+                briefEl.value = [
+                    '[TUJUAN BISNIS - @ceo]',
+                    'Masalah yang diselesaikan, target hasil, dan KPI sukses:',
+                    '',
+                    '[PRIORITAS & TARGET WAKTU - @pm]',
+                    'Prioritas: normal | Target milestone:',
+                    '',
+                    '[PENGGUNA & FITUR UTAMA - @ba]',
+                    'Role pengguna & daftar fitur inti:',
+                    '1. ',
+                    '2. ',
+                    '',
+                    '[ARSITEKTUR & INTEGRASI - @architect]',
+                    'Integrasi luar / API / kebutuhan skala:',
+                    '',
+                    '[DESAIN UI/UX & REFERENSI - @uiux]',
+                    'Gaya visual, warna, halaman wajib, referensi:',
+                    '',
+                    '[STRUKTUR DATA - @db]',
+                    'Entitas utama, relasi, aturan unik / audit:',
+                    '',
+                    '[LOGIKA BACKEND & API - @backend]',
+                    'Aturan bisnis khusus & endpoint penting:',
+                    '',
+                    '[PENGALAMAN FRONTEND - @frontend]',
+                    'Perangkat utama (mobile/desktop) & interaksi kunci:',
+                    '',
+                    '[SKENARIO UJI KRITIS - @qa]',
+                    'Alur wajib lulus & edge case berbahaya:',
+                    '',
+                    '[KEAMANAN & HAK AKSES - @security]',
+                    'Data sensitif & batas RBAC:',
+                    '',
+                    '[STANDAR REVIEW - @reviewer]',
+                    'Patuh skill Ponytail: ringkas, modular, kritik jujur jika ada cacat.',
+                    '',
+                    '[TARGET DEPLOY - @devops]',
+                    'Target server & kebutuhan backup:',
+                    '',
+                    '[DI LUAR CAKUPAN / NON-GOALS]',
+                    'Hal yang tidak boleh dibuat pada tahap ini:',
+                ].join('\n');
+                briefEl.focus();
+            });
+        </script>
+        @endpush
 
         <div class="lg:col-span-2 min-w-0">
             @if ($projects->isEmpty())

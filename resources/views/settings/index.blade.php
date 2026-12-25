@@ -62,6 +62,13 @@
                         <input id="telegram_webhook_secret" name="telegram_webhook_secret" type="password" autocomplete="new-password" placeholder="Random secret for X-Telegram-Bot-Api-Secret-Token" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
                     </div>
                     <div>
+                        <label for="workflow_tick_secret" class="flex items-center justify-between text-xs font-medium text-[#F4F4F5]">
+                            <span>Auto-Workflow Tick Secret (optional external cron)</span>
+                            <span class="font-mono text-[11px] text-[#A1A1AA]">{{ $workflowSecretSet ? 'Configured' : 'Not configured' }}</span>
+                        </label>
+                        <input id="workflow_tick_secret" name="workflow_tick_secret" type="password" autocomplete="new-password" placeholder="Random secret for X-Workflow-Secret on POST /api/workflow/tick" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
+                    </div>
+                    <div>
                         <label for="telegram_allowed_user_ids" class="block text-xs font-medium text-[#F4F4F5]">Allowed Telegram User IDs (comma-separated)</label>
                         <input id="telegram_allowed_user_ids" name="telegram_allowed_user_ids" type="text" value="{{ old('telegram_allowed_user_ids', $map->get('telegram_allowed_user_ids')?->value ?? '') }}" placeholder="123456789" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
                     </div>
@@ -110,8 +117,8 @@
 
             <div class="rounded-lg border border-[#272A34] bg-[#0D0E12] p-4 text-xs text-[#CBD5E1] space-y-2">
                 <p class="font-semibold text-[#F4F4F5]">Available Telegram Commands &amp; Agent Tags (ID / EN)</p>
-                <p class="font-mono text-[11px] text-[#A1A1AA]">/proyek Nama | Brief (or /project Name | Brief)<br>/laporan or /report or /status<br>/rapat @pm @backend Topik (or /meeting ...)<br>/selesairapat (or /endmeeting)<br>@ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua</p>
-                <p class="text-[11px] text-[#A1A1AA]">Only numeric user IDs listed in Allowed Telegram User IDs can command DEVFORGE AI. Unauthorized messages are rejected and logged in Audit Logs.</p>
+                <p class="font-mono text-[11px] text-[#A1A1AA]">/template (12-agent brief template)<br>/proyek Nama | Brief (or /project Name | Brief)<br>/aktif or /kerja or /active (live agent work)<br>/lanjut or /auto or /continue (run next step)<br>/laporan or /report or /status<br>/rapat @pm @backend Topik | /selesairapat<br>Plain replies: approve/setuju, reject/tolak, answer AI suggestions, design notes<br>@ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua</p>
+                <p class="text-[11px] text-[#A1A1AA]">Optional 24/7 closed-browser stepping on Vercel Hobby: call <span class="font-mono text-[#FB923C]">POST /api/workflow/tick</span> every 1 minute (e.g. cron-job.org) with header <span class="font-mono text-[#CBD5E1]">X-Workflow-Secret</span>.</p>
             </div>
         </x-panel>
     </div>

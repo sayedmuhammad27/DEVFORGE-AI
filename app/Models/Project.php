@@ -21,6 +21,11 @@ class Project extends Model
         'phase',
         'status',
         'priority',
+        'auto_mode',
+        'telegram_chat_id',
+        'awaiting_director_input',
+        'pending_question',
+        'pending_question_agent_id',
         'created_by',
         'ceo_authorized_at',
         'design_system_path',
@@ -31,6 +36,8 @@ class Project extends Model
     protected function casts(): array
     {
         return [
+            'auto_mode' => 'boolean',
+            'awaiting_director_input' => 'boolean',
             'ceo_authorized_at' => 'datetime',
         ];
     }
@@ -38,6 +45,11 @@ class Project extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function pendingQuestionAgent(): BelongsTo
+    {
+        return $this->belongsTo(Agent::class, 'pending_question_agent_id');
     }
 
     public function repositories(): HasMany

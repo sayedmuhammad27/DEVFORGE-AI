@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(SecurityHeaders::class);
         $middleware->validateCsrfTokens(except: [
             'api/telegram/webhook',
+            'api/workflow/tick',
         ]);
         $middleware->alias([
             'active.user' => EnsureActiveUser::class,

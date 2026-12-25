@@ -13,6 +13,7 @@ use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\QualitySecurityController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TelegramWebhookController;
+use App\Http\Controllers\WorkflowController;
 use App\Http\Controllers\WorkspaceController;
 use App\Models\User;
 use Illuminate\Support\Facades\Route;
@@ -28,6 +29,7 @@ Route::get('/', function () {
 });
 
 Route::post('/api/telegram/webhook', TelegramWebhookController::class)->middleware('throttle:60,1')->name('api.telegram.webhook');
+Route::post('/api/workflow/tick', [WorkflowController::class, 'tick'])->middleware('throttle:30,1')->name('api.workflow.tick');
 
 Route::middleware('guest')->group(function (): void {
     Route::get('/setup', [AuthController::class, 'showSetup'])->name('setup');
@@ -58,6 +60,8 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
     Route::post('/projects/{project}/generate-plan', [ProjectController::class, 'generatePlan'])->name('projects.generate-plan');
     Route::post('/projects/{project}/design-system', [ProjectController::class, 'generateDesignSystem'])->name('projects.design-system');
     Route::post('/projects/{project}/pm-report', [ProjectController::class, 'generatePmReport'])->name('projects.pm-report');
+    Route::post('/workflow/projects/{project}/advance', [WorkflowController::class, 'advance'])->name('workflow.advance');
+    Route::patch('/workflow/projects/{project}/auto-mode', [WorkflowController::class, 'toggleAutoMode'])->name('workflow.auto-mode');
 
     Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
     Route::post('/tasks', [TaskController::class, 'store'])->name('tasks.store');

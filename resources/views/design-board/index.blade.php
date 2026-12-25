@@ -42,6 +42,10 @@
                         <label for="figcraft_ref" class="block text-xs font-medium text-[#F4F4F5]">FigCraft file / link (optional)</label>
                         <input id="figcraft_ref" name="figcraft_ref" type="text" placeholder="designs/checkout.figcraft or MCP ref" class="mt-1 block min-h-[40px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
                     </div>
+                    <label for="use_ai" class="flex min-h-[36px] items-center gap-2 text-xs text-[#F4F4F5]">
+                        <input id="use_ai" name="use_ai" type="checkbox" value="1" class="h-4 w-4 accent-[#FB923C]">
+                        <span>Generate project-specific wireframe with AI (follows UI UX Pro Max rules)</span>
+                    </label>
                     <x-button type="submit" size="touch" class="w-full">Draw Initial Sketch</x-button>
                 </form>
 
@@ -103,6 +107,13 @@
                                 $cw = (int) data_get($canvas, 'canvas.w', 640);
                                 $ch = (int) data_get($canvas, 'canvas.h', 360);
                                 $blocks = (array) data_get($canvas, 'blocks', []);
+                                $palBg = (string) data_get($canvas, 'palette.bg', '#0B0C10');
+                                $palSurface = (string) data_get($canvas, 'palette.surface', '#161922');
+                                $palText = (string) data_get($canvas, 'palette.text', '#E4E4E7');
+                                $palAccent = (string) data_get($canvas, 'palette.accent', '#FB923C');
+                                $palette = (array) data_get($canvas, 'palette', []);
+                                $typography = (array) data_get($canvas, 'typography', []);
+                                $components = (array) data_get($canvas, 'components', []);
                                 $badgeVariant = match ($sketch->status) {
                                     'approved' => 'working',
                                     'revision_requested' => 'thinking',
@@ -114,7 +125,7 @@
                                     <div>
                                         <p class="text-sm font-bold text-[#F4F4F5]">{{ $sketch->title }} <span class="font-mono text-xs font-normal text-[#A1A1AA]">v{{ $sketch->version }}</span></p>
                                         <p class="mt-0.5 text-xs text-[#A1A1AA]">
-                                            {{ $sketch->project ? $sketch->project->code.' / ' : '' }}{{ $sketch->source_mode === 'wireframe_draft' ? 'Initial wireframe draft (ready for FigCraft)' : $sketch->source_mode }}
+                                            {{ $sketch->project ? $sketch->project->code.' / ' : '' }}{{ $sketch->source_mode === 'llm_ui_ux_pro_max' ? 'AI Wireframe (UI UX Pro Max rules)' : ($sketch->source_mode === 'wireframe_draft' ? 'Structural wireframe draft' : $sketch->source_mode) }}
                                             @if ($sketch->figcraft_ref)
                                                 / <span class="font-mono text-[#CBD5E1]">{{ $sketch->figcraft_ref }}</span>
                                             @endif
@@ -125,17 +136,39 @@
 
                                 <div class="mt-3 overflow-hidden rounded-lg border border-[#272A34] bg-[#09090B]">
                                     <svg viewBox="0 0 {{ $cw }} {{ $ch }}" width="{{ $cw }}" height="{{ $ch }}" class="h-auto w-full" role="img" aria-label="Wireframe sketch for {{ $sketch->title }}">
-                                        <rect x="0" y="0" width="{{ $cw }}" height="{{ $ch }}" fill="#0B0C10"/>
+                                        <rect x="0" y="0" width="{{ $cw }}" height="{{ $ch }}" fill="{{ $palBg }}"/>
                                         @foreach ($blocks as $b)
                                             @php
-                                                $fill = ($b['tone'] ?? 'panel') === 'accent' ? '#1E1B2E' : (($b['tone'] ?? 'panel') === 'dark' ? '#121318' : '#161922');
-                                                $stroke = ($b['tone'] ?? 'panel') === 'accent' ? '#FB923C' : '#343846';
+                                                $fill = ($b['tone'] ?? 'panel') === 'accent' ? '#1E1B2E' : (($b['tone'] ?? 'panel') === 'dark' ? '#121318' : $palSurface);
+                                                $stroke = ($b['tone'] ?? 'panel') === 'accent' ? $palAccent : '#343846';
                                             @endphp
                                             <rect x="{{ (int) $b['x'] }}" y="{{ (int) $b['y'] }}" width="{{ (int) $b['w'] }}" height="{{ (int) $b['h'] }}" rx="8" fill="{{ $fill }}" stroke="{{ $stroke }}" stroke-width="1.5"/>
-                                            <text x="{{ (int) $b['x'] + 12 }}" y="{{ (int) $b['y'] + 24 }}" fill="#E4E4E7" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">{{ $b['label'] ?? '' }}</text>
+                                            <text x="{{ (int) $b['x'] + 12 }}" y="{{ (int) $b['y'] + 24 }}" fill="{{ $palText }}" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">{{ $b['label'] ?? '' }}</text>
                                         @endforeach
                                     </svg>
                                 </div>
+
+                                @if ($palette !== [] || $typography !== [] || $components !== [])
+                                    <div class="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[#A1A1AA]">
+                                        @foreach ($palette as $role => $hex)
+                                            @php $safeHex = preg_match('/^#[0-9a-fA-F]{6}$/', (string) $hex) ? $hex : '#161922'; @endphp
+                                            <span class="inline-flex items-center gap-1 font-mono">
+                                                <span class="inline-block h-3 w-3 rounded border border-[#343846]" style="background-color: {{ $safeHex }}" aria-hidden="true"></span>
+                                                {{ $role }}: {{ $safeHex }}
+                                            </span>
+                                        @endforeach
+                                        @if (! empty($typography['heading']))
+                                            <span>Font: <strong class="text-[#CBD5E1]">{{ $typography['heading'] }}</strong></span>
+                                        @endif
+                                    </div>
+                                    @if ($components !== [])
+                                        <div class="mt-2 flex flex-wrap gap-1.5">
+                                            @foreach ($components as $comp)
+                                                <span class="rounded border border-[#272A34] bg-[#121318] px-2 py-0.5 text-[10px] text-[#CBD5E1]">{{ $comp }}</span>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                @endif
 
                                 <p class="mt-2.5 text-xs text-[#CBD5E1]">{{ $sketch->summary }}</p>
 

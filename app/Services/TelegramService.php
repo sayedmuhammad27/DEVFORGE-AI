@@ -68,15 +68,17 @@ class TelegramService
         private readonly OfficeActivityService $activity,
         private readonly ModelGateway $gateway,
         private readonly AuditService $audit,
+        private readonly TelegramMessenger $messenger,
+        private readonly AutonomousWorkflowService $workflow,
     ) {}
 
     public function detectLanguage(string $text): string
     {
         $lower = strtolower($text);
-        if (preg_match('/^\/(bantuan|mulai|laporan|rapat|selesairapat|akhiri|proyek|projek)\b/', $lower)) {
+        if (preg_match('/^\/(bantuan|mulai|laporan|rapat|selesairapat|akhiri|proyek|projek|aktif|kerja|lanjut|templat)\b/', $lower)) {
             return 'id';
         }
-        if (preg_match('/\b(buat|bikin|sketsa|desain|rapat|bantuan|laporan|proyek|projek|tolong|bisa|saya|kamu|anda|cek|revisi|perbaiki|tambah|hapus|mulai|akhiri|selesai|kirim|ubah|siapa|apa|kenapa|bagaimana|untuk|dengan|yang|dari|tidak|jangan|belum|sudah|dan|atau|sekarang|halo|hai|pagi|siang|malam|semua|peninjau|keamanan|manajer|analis|arsitek|penguji|tampilan|basisdata)\b/', $lower)) {
+        if (preg_match('/\b(buat|bikin|sketsa|desain|rapat|bantuan|laporan|proyek|projek|tolong|bisa|saya|kamu|anda|cek|revisi|perbaiki|tambah|hapus|mulai|akhiri|selesai|kirim|ubah|siapa|apa|kenapa|bagaimana|untuk|dengan|yang|dari|tidak|jangan|belum|sudah|dan|atau|sekarang|halo|hai|pagi|siang|malam|semua|peninjau|keamanan|manajer|analis|arsitek|penguji|tampilan|basisdata|setuju|tolak|lanjut|ngapain|progres|aktif|kerja)\b/', $lower)) {
             return 'id';
         }
 
@@ -146,8 +148,12 @@ class TelegramService
         }
 
         $director = User::query()->where('is_active', true)->orderBy('id')->first();
+        if ($chatId !== '') {
+            CompanySetting::setValue('telegram_director_chat_id', $chatId, 'integrations', 'string', 'Last authorized Telegram chat ID for proactive autonomous notifications.');
+        }
+
         $project = null;
-        $reply = $this->processCommand($text, $taggedSlugs, $director, $project);
+        $reply = $this->processCommand($text, $taggedSlugs, $director, $chatId, $project);
 
         TelegramMessage::query()->create([
             'telegram_update_id' => $updateId,
@@ -170,21 +176,7 @@ class TelegramService
 
     public function sendReply(string $chatId, string $text): bool
     {
-        $token = CompanySetting::getSecret('telegram_bot_token');
-        if (! $token) {
-            return false;
-        }
-
-        try {
-            $response = Http::timeout(15)->post("https://api.telegram.org/bot{$token}/sendMessage", [
-                'chat_id' => $chatId,
-                'text' => mb_substr($text, 0, 3900),
-            ]);
-
-            return $response->successful();
-        } catch (Throwable) {
-            return false;
-        }
+        return $this->messenger->send($chatId, $text);
     }
 
     public function registerWebhook(string $webhookUrl): array
@@ -221,7 +213,7 @@ class TelegramService
     }
 
     /** @param array<int, string> $taggedSlugs */
-    private function processCommand(string $text, array $taggedSlugs, ?User $director, ?Project &$project): string
+    private function processCommand(string $text, array $taggedSlugs, ?User $director, string $chatId, ?Project &$project): string
     {
         $lower = strtolower($text);
         $lang = $this->detectLanguage($text);
@@ -229,23 +221,49 @@ class TelegramService
 
         if (in_array($lower, ['/start', '/help', '/bantuan', '/mulai'], true)) {
             return implode("\n", [
-                'DEVFORGE AI Telegram Control Ready (ID / EN).',
+                'DEVFORGE AI Telegram Control Ready (ID / EN | Full Auto).',
                 '',
                 'Bahasa Indonesia:',
-                '- /proyek Nama | Deskripsi brief lengkap',
+                '- /template (template brief lengkap 12 agent)',
+                '- /proyek Nama | Deskripsi brief lengkap (otomatis evaluasi CEO + susun rencana PM)',
+                '- /aktif atau /kerja (lihat apa yang sedang dikerjakan tiap agent)',
+                '- /lanjut atau /auto (jalankan langkah agent berikutnya sekarang)',
                 '- /laporan atau /status (laporan PM dari database asli)',
                 '- /rapat @pm @backend Topik (kumpulkan agent di ruang rapat)',
                 '- /selesairapat (kembalikan agent ke meja)',
-                '- @tag instruksi (bisa Bahasa Indonesia atau English)',
+                '- Balas langsung dengan bahasa biasa untuk approval, saran AI, atau revisi desain.',
                 '',
                 'English:',
-                '- /project Name | Detailed project brief',
+                '- /template (complete 12-agent brief template)',
+                '- /project Name | Detailed brief (auto CEO eval + PM plan)',
+                '- /active (live view of what every agent is working on)',
+                '- /continue or /next (run the next queued agent step)',
                 '- /report or /status (live PM report from database)',
-                '- /meeting @pm @backend Topic (gather agents at table)',
-                '- /endmeeting (return agents to desks)',
+                '- /meeting @pm @backend Topic | /endmeeting',
+                '- Reply naturally to approvals, AI suggestions, or design sketches.',
                 '',
                 'Tags (ID/EN): @ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@db/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua',
             ]);
+        }
+
+        if (in_array($lower, ['/template', '/templat'], true)) {
+            return $this->workflow->briefTemplate($lang);
+        }
+
+        if (in_array($lower, ['/aktif', '/kerja', '/active', '/working'], true)) {
+            return $this->workflow->activeWorkReport($lang);
+        }
+
+        if (in_array($lower, ['/lanjut', '/auto', '/next', '/continue'], true)) {
+            $project = Project::query()->whereNotIn('status', ['delivered', 'archived'])->latest('updated_at')->first();
+            if (! $project) {
+                return $isId
+                    ? 'Belum ada proyek aktif. Kirim /template untuk menyusun brief baru.'
+                    : 'No active project found. Send /template to prepare a new brief.';
+            }
+            $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
+
+            return $this->workflow->advanceProject($project, $chatId, 1, $lang)['message'];
         }
 
         if (in_array($lower, ['/status', '/report', '/laporan'], true)) {
@@ -287,16 +305,22 @@ class TelegramService
             $body = trim(preg_replace('/^\/(project|proyek|projek)\b/i', '', $text) ?? '');
             if (str_contains($body, '|')) {
                 [$name, $brief] = array_map('trim', explode('|', $body, 2));
+                $name = trim(strtok($name, "\n") ?: $name);
             } else {
-                $name = mb_substr($body, 0, 50) ?: ($isId ? 'Proyek Telegram' : 'Telegram Project');
+                $name = mb_substr(trim(strtok($body, "\n") ?: $body), 0, 60) ?: ($isId ? 'Proyek Telegram' : 'Telegram Project');
                 $brief = $body;
             }
             if (mb_strlen($brief) < 10) {
                 return $isId
-                    ? 'Brief terlalu singkat. Format: /proyek Nama Proyek | Jelaskan tujuan dan fitur.'
-                    : 'Brief is too short. Use: /project Project Name | Describe goals and features.';
+                    ? 'Brief terlalu singkat. Format: /proyek Nama Proyek | Jelaskan tujuan dan fitur. Kirim /template untuk format lengkap.'
+                    : 'Brief is too short. Use: /project Project Name | Describe goals and features. Send /template for full format.';
             }
             $project = $this->orchestrator->createProjectFromBrief($director, $name, $brief, 'normal', 'laravel-livewire-tailwind');
+            $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
+
+            if ((bool) CompanySetting::getValue('telegram_auto_dispatch_llm', false)) {
+                return $this->workflow->startAutonomousProject($project, $chatId, $lang)['message'];
+            }
 
             return $isId
                 ? "Proyek {$project->code} ({$project->name}) dibuat dan diteruskan ke @ceo.\nKirim /laporan kapan saja untuk status PM terbaru."
@@ -323,10 +347,10 @@ class TelegramService
                 );
 
                 if ($agent->slug === 'ui-ux-designer' && preg_match('/sketch|sketsa|wireframe|design board|papan desain|rancang|desain awal/i', $text)) {
-                    $sketch = $this->activity->createDesignSketch($project, null, $text, null, $director);
+                    $sketch = $this->activity->createDesignSketch($project, null, $text, null, $director, $autoLlm);
                     $replies[] = $isId
-                        ? "{$agent->name}: sketsa Design Board v{$sketch->version} dibuat ({$sketch->title})."
-                        : "{$agent->name}: drafted Design Board sketch v{$sketch->version} ({$sketch->title}).";
+                        ? "{$agent->name}: sketsa Design Board v{$sketch->version} dibuat ({$sketch->title}, mode: {$sketch->source_mode})."
+                        : "{$agent->name}: drafted Design Board sketch v{$sketch->version} ({$sketch->title}, mode: {$sketch->source_mode}).";
                     continue;
                 }
 
@@ -351,9 +375,23 @@ class TelegramService
             return implode("\n\n", $replies);
         }
 
+        if ($director) {
+            $natural = $this->workflow->handleNaturalReply($director, $chatId, $text, $lang);
+            if ($natural !== null) {
+                $project = $natural['project'];
+
+                return $natural['reply'];
+            }
+        }
+
         if ($director && mb_strlen($text) >= 15) {
-            $name = mb_substr(strtok($text, "\n") ?: $text, 0, 60);
+            $name = mb_substr(trim(strtok($text, "\n") ?: $text), 0, 60);
             $project = $this->orchestrator->createProjectFromBrief($director, $name, $text, 'normal', 'laravel-livewire-tailwind');
+            $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
+
+            if ((bool) CompanySetting::getValue('telegram_auto_dispatch_llm', false)) {
+                return $this->workflow->startAutonomousProject($project, $chatId, $lang)['message'];
+            }
 
             return $isId
                 ? "Brief diterima sebagai proyek {$project->code} ({$project->name}) dan diteruskan ke @ceo.\nTip: tag agent dengan @pm/@manajer, @uiux/@desainer, @backend/@server, @reviewer/@peninjau."
@@ -361,7 +399,7 @@ class TelegramService
         }
 
         return $isId
-            ? 'Pesan belum dikenali. Kirim /bantuan atau /help untuk melihat daftar perintah dan @tag agent.'
-            : 'Unrecognized message. Send /help or /bantuan to see commands and @agent tags.';
+            ? 'Pesan belum dikenali. Kirim /bantuan atau /template untuk melihat daftar perintah dan format brief.'
+            : 'Unrecognized message. Send /help or /template to see commands and brief format.';
     }
 }

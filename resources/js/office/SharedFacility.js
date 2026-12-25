@@ -32,7 +32,15 @@ function drawDesignBoardCanvas(canvas, sketch) {
         return;
     }
 
-    const statusColor = sketch.status === 'approved' ? '#4ADE80' : (sketch.status === 'revision_requested' ? '#FBBF24' : '#FB923C');
+    const pal = sketch.canvas_data.palette || {};
+    ctx.fillStyle = /^#[0-9a-fA-F]{6}$/.test(pal.bg || '') ? pal.bg : '#0B0C10';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#363A48';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+
+    const accColor = /^#[0-9a-fA-F]{6}$/.test(pal.accent || '') ? pal.accent : '#FB923C';
+    const statusColor = sketch.status === 'approved' ? '#4ADE80' : (sketch.status === 'revision_requested' ? '#FBBF24' : accColor);
     ctx.fillStyle = statusColor;
     ctx.font = 'bold 16px sans-serif';
     ctx.fillText(`${sketch.title} v${sketch.version} [${String(sketch.status).toUpperCase()}]`.slice(0, 44), 18, 28);
@@ -40,14 +48,15 @@ function drawDesignBoardCanvas(canvas, sketch) {
     const blocks = sketch.canvas_data.blocks || [];
     const scaleX = (w - 28) / (sketch.canvas_data.canvas?.w || 640);
     const scaleY = (h - 46) / (sketch.canvas_data.canvas?.h || 360);
+    const surfColor = /^#[0-9a-fA-F]{6}$/.test(pal.surface || '') ? pal.surface : '#161922';
 
     for (const b of blocks) {
         const bx = 14 + b.x * scaleX;
         const by = 40 + b.y * scaleY;
         const bw = b.w * scaleX;
         const bh = b.h * scaleY;
-        ctx.fillStyle = b.tone === 'accent' ? '#271705' : '#161922';
-        ctx.strokeStyle = b.tone === 'accent' ? '#FB923C' : '#475569';
+        ctx.fillStyle = b.tone === 'accent' ? '#271705' : surfColor;
+        ctx.strokeStyle = b.tone === 'accent' ? accColor : '#475569';
         ctx.lineWidth = 2;
         ctx.fillRect(bx, by, bw, bh);
         ctx.strokeRect(bx, by, bw, bh);
