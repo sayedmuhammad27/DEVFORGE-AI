@@ -192,7 +192,7 @@ class DevForgePlatformTest extends TestCase
             ->every(fn (Agent $a): bool => $a->modelConfig?->provider?->slug === 'ollama');
         $this->assertTrue($allOllama, 'All 12 agents must default to local Ollama DeepSeek/Hermes models.');
 
-        $openrouterCfg = ModelConfig::query()->where('slug', 'openrouter-deepseek-r1-free')->firstOrFail();
+        $openrouterCfg = ModelConfig::query()->where('slug', 'openrouter-nemotron-reasoning-free')->firstOrFail();
         $ceo->forceFill(['model_config_id' => $openrouterCfg->id, 'fallback_model_config_id' => null])->save();
         $unconfigured = $gateway->invoke($ceo, 'Evaluate project brief.');
         $this->assertFalse($unconfigured['ok']);

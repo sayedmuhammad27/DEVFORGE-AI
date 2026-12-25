@@ -13,19 +13,49 @@ class WorkspaceManager
 {
     public function rootPath(): string
     {
-        return base_path('agent-workspaces');
+        $configured = getenv('VERCEL') || getenv('LARAVEL_STORAGE_PATH')
+            ? rtrim((string) (getenv('LARAVEL_STORAGE_PATH') ?: '/tmp/devforge/storage'), '/\\').DIRECTORY_SEPARATOR.'agent-workspaces'
+            : base_path('agent-workspaces');
+
+        if (! File::isDirectory($configured) && ! @File::makeDirectory($configured, 0775, true) && ! File::isDirectory($configured)) {
+            $fallback = sys_get_temp_dir().DIRECTORY_SEPARATOR.'devforge-agent-workspaces';
+            File::ensureDirectoryExists($fallback);
+
+            return $fallback;
+        }
+
+        return $configured;
+    }
+
+    private function absolutePath(Workspace $workspace): string
+    {
+        $rel = ltrim(str_replace('\\', '/', $workspace->disk_path), '/');
+        if (str_starts_with($rel, 'agent-workspaces/')) {
+            $rel = substr($rel, strlen('agent-workspaces/'));
+        } elseif ($rel === 'agent-workspaces') {
+            $rel = '';
+        }
+
+        if (str_contains($rel, '..')) {
+            throw new RuntimeException('Workspace path escaped agent-workspaces boundary.');
+        }
+
+        return $rel === ''
+            ? $this->rootPath()
+            : $this->rootPath().DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $rel);
     }
 
     public function resolveSafePath(Workspace $workspace, string $relativePath): string
     {
-        $base = realpath(base_path($workspace->disk_path));
+        $absDir = $this->absolutePath($workspace);
+        $base = realpath($absDir);
         if ($base === false) {
-            File::ensureDirectoryExists(base_path($workspace->disk_path));
-            $base = realpath(base_path($workspace->disk_path));
+            File::ensureDirectoryExists($absDir);
+            $base = realpath($absDir);
         }
 
         $root = realpath($this->rootPath());
-        if ($base === false || $root === false || ! str_starts_with($base, $root)) {
+        if ($base === false || $root === false || ($base !== $root && ! str_starts_with($base, $root.DIRECTORY_SEPARATOR))) {
             throw new RuntimeException('Workspace path escaped agent-workspaces boundary.');
         }
 
@@ -65,8 +95,9 @@ class WorkspaceManager
     {
         $slug = $agent->slug.'-'.Str::slug($project->code);
         $relPath = 'agent-workspaces/'.$agent->slug.'/projects/'.Str::slug($project->code);
+        $subPath = $agent->slug.DIRECTORY_SEPARATOR.'projects'.DIRECTORY_SEPARATOR.Str::slug($project->code);
 
-        File::ensureDirectoryExists(base_path($relPath));
+        File::ensureDirectoryExists($this->rootPath().DIRECTORY_SEPARATOR.$subPath);
 
         return Workspace::query()->firstOrCreate(
             ['slug' => $slug],
@@ -88,7 +119,7 @@ class WorkspaceManager
 
     public function measureDiskUsageMb(Workspace $workspace): float
     {
-        $abs = base_path($workspace->disk_path);
+        $abs = $this->absolutePath($workspace);
         if (! File::isDirectory($abs)) {
             return 0.0;
         }
@@ -103,7 +134,7 @@ class WorkspaceManager
 
     public function listFiles(Workspace $workspace): array
     {
-        $abs = base_path($workspace->disk_path);
+        $abs = $this->absolutePath($workspace);
         if (! File::isDirectory($abs)) {
             return [];
         }
