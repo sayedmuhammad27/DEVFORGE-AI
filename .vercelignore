@@ -1,0 +1,14 @@
+/node_modules
+/vendor
+/database/*.sqlite
+/agent-workspaces
+/.env
+/.env.*
+!/.env.example
+/.agents/skills/ponytail/tests
+/.agents/skills/ponytail/assets
+/.agents/skills/ponytail/benchmarks
+/storage/logs/*
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*

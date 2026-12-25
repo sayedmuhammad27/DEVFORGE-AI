@@ -1,0 +1,359 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\AgentStatus;
+use App\Models\Agent;
+use App\Models\AgentRun;
+use App\Models\AgentUsage;
+use App\Models\ModelConfig;
+use App\Models\ModelUsage;
+use App\Models\Project;
+use App\Models\Task;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+use Throwable;
+
+class ModelGateway
+{
+    public function __construct(
+        private readonly AuditService $audit,
+    ) {}
+
+    /**
+     * Execute a real model request using the agent's configured provider and fallback chain.
+     *
+     * @return array{ok:bool, content:?string, model:?string, prompt_tokens:int, completion_tokens:int, error:?string, run:AgentRun}
+     */
+    public function invoke(
+        Agent $agent,
+        string $userPrompt,
+        ?Project $project = null,
+        ?Task $task = null,
+        array $context = [],
+    ): array {
+        $primary = $agent->modelConfig()->with('provider')->first();
+        if (! $primary) {
+            throw new RuntimeException("Agent {$agent->name} has no assigned model configuration.");
+        }
+
+        $candidates = array_values(array_filter([
+            $primary,
+            $agent->fallbackModelConfig()->with('provider')->first()
+                ?? $primary->fallbackModel()->with('provider')->first(),
+        ]));
+
+        $run = AgentRun::query()->create([
+            'agent_id' => $agent->id,
+            'project_id' => $project?->id,
+            'task_id' => $task?->id,
+            'model_config_id' => $primary->id,
+            'status' => 'running',
+            'input_summary' => mb_substr($userPrompt, 0, 1000),
+            'started_at' => now(),
+        ]);
+
+        $agent->forceFill([
+            'status' => AgentStatus::THINKING,
+            'is_online' => true,
+            'last_heartbeat_at' => now(),
+            'active_task_id' => $task?->id,
+        ])->save();
+
+        $lastError = 'No configured provider available.';
+        $startedAt = microtime(true);
+
+        foreach ($candidates as $config) {
+            $provider = $config->provider;
+            if (! $provider) {
+                $lastError = "Model {$config->name} is missing a provider record.";
+                continue;
+            }
+
+            if (! $provider->is_local && ! $provider->hasApiKey()) {
+                $lastError = "Provider '{$provider->name}' has no API key configured in Model Registry.";
+                continue;
+            }
+
+            try {
+                $result = $this->dispatchToProvider($config, (string) $agent->system_prompt, $userPrompt, $context);
+                $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+                $totalTokens = $result['prompt_tokens'] + $result['completion_tokens'];
+                $cost = $config->estimateCost($result['prompt_tokens'], $result['completion_tokens']);
+
+                ModelUsage::query()->create([
+                    'model_config_id' => $config->id,
+                    'agent_id' => $agent->id,
+                    'project_id' => $project?->id,
+                    'task_id' => $task?->id,
+                    'agent_run_id' => $run->id,
+                    'prompt_tokens' => $result['prompt_tokens'],
+                    'completion_tokens' => $result['completion_tokens'],
+                    'total_tokens' => $totalTokens,
+                    'estimated_cost_usd' => $cost,
+                    'latency_ms' => $latencyMs,
+                    'status' => 'succeeded',
+                ]);
+
+                $this->rollUpDailyUsage($agent, $project, true, $totalTokens, $cost);
+
+                $run->forceFill([
+                    'model_config_id' => $config->id,
+                    'status' => 'completed',
+                    'output_summary' => $result['content'],
+                    'duration_ms' => $latencyMs,
+                    'tokens_used' => $totalTokens,
+                    'estimated_cost_usd' => $cost,
+                    'finished_at' => now(),
+                ])->save();
+
+                $agent->forceFill([
+                    'status' => AgentStatus::IDLE,
+                    'last_heartbeat_at' => now(),
+                ])->save();
+
+                return [
+                    'ok' => true,
+                    'content' => $result['content'],
+                    'model' => $config->model_name,
+                    'prompt_tokens' => $result['prompt_tokens'],
+                    'completion_tokens' => $result['completion_tokens'],
+                    'error' => null,
+                    'run' => $run,
+                ];
+            } catch (Throwable $e) {
+                $safeError = $this->sanitizeError($e->getMessage(), $provider->encrypted_api_key);
+                $lastError = "{$provider->name} ({$config->model_name}): {$safeError}";
+
+                ModelUsage::query()->create([
+                    'model_config_id' => $config->id,
+                    'agent_id' => $agent->id,
+                    'project_id' => $project?->id,
+                    'task_id' => $task?->id,
+                    'agent_run_id' => $run->id,
+                    'status' => 'failed',
+                    'error_message' => $safeError,
+                ]);
+            }
+        }
+
+        $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+        $this->rollUpDailyUsage($agent, $project, false, 0, 0.0);
+
+        $run->forceFill([
+            'status' => 'failed',
+            'error_message' => $lastError,
+            'duration_ms' => $latencyMs,
+            'finished_at' => now(),
+        ])->save();
+
+        $agent->forceFill([
+            'status' => AgentStatus::ERROR,
+            'last_heartbeat_at' => now(),
+        ])->save();
+
+        $this->audit->recordAgentAction($agent, 'model.invoke_failed', 'agent_run', $run->id, 'warning', ['error' => $lastError], $project?->id);
+
+        return [
+            'ok' => false,
+            'content' => null,
+            'model' => $primary->model_name,
+            'prompt_tokens' => 0,
+            'completion_tokens' => 0,
+            'error' => $lastError,
+            'run' => $run,
+        ];
+    }
+
+    /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
+    private function dispatchToProvider(ModelConfig $config, string $systemPrompt, string $userPrompt, array $context): array
+    {
+        $provider = $config->provider;
+        $baseUrl = rtrim($config->endpoint_override ?: ($provider->base_url ?? ''), '/');
+        if ($baseUrl === '') {
+            throw new RuntimeException('No API endpoint configured.');
+        }
+
+        $apiKey = $provider->encrypted_api_key;
+        $driver = $provider->driver;
+
+        if ($driver === 'anthropic') {
+            $response = Http::timeout(60)
+                ->withHeaders([
+                    'x-api-key' => (string) $apiKey,
+                    'anthropic-version' => '2023-06-01',
+                ])
+                ->post($baseUrl.'/messages', [
+                    'model' => $config->model_name,
+                    'max_tokens' => $config->max_tokens,
+                    'system' => $systemPrompt,
+                    'messages' => [['role' => 'user', 'content' => $this->formatPrompt($userPrompt, $context)]],
+                ]);
+
+            return $this->parseAnthropic($response);
+        }
+
+        if ($driver === 'google') {
+            $response = Http::timeout(90)
+                ->withHeaders([
+                    'x-goog-api-key' => (string) $apiKey,
+                    'Api-Revision' => '2026-05-20',
+                ])
+                ->post($baseUrl.'/interactions', [
+                    'model' => $config->model_name,
+                    'system_instruction' => $systemPrompt,
+                    'input' => $this->formatPrompt($userPrompt, $context),
+                    'generation_config' => [
+                        'max_output_tokens' => $config->max_tokens,
+                    ],
+                ]);
+
+            return $this->parseGoogle($response);
+        }
+
+        $request = Http::timeout($provider->is_local ? 180 : 90);
+        if (filled($apiKey)) {
+            $request = $request->withToken((string) $apiKey);
+        }
+        if (str_contains($baseUrl, 'openrouter.ai')) {
+            $request = $request->withHeaders([
+                'HTTP-Referer' => (string) config('app.url', 'http://localhost:8000'),
+                'X-Title' => 'DEVFORGE AI',
+            ]);
+        }
+
+        $response = $request->post($baseUrl.'/chat/completions', [
+            'model' => $config->model_name,
+            'temperature' => (float) ($config->temperature ?? 0.2),
+            'max_tokens' => $config->max_tokens,
+            'messages' => [
+                ['role' => 'system', 'content' => $systemPrompt],
+                ['role' => 'user', 'content' => $this->formatPrompt($userPrompt, $context)],
+            ],
+        ]);
+
+        return $this->parseOpenAi($response);
+    }
+
+    private function formatPrompt(string $prompt, array $context): string
+    {
+        if ($context === []) {
+            return $prompt;
+        }
+
+        return $prompt."\n\nContext:\n".json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
+    private function parseOpenAi(Response $response): array
+    {
+        if ($response->failed()) {
+            throw new RuntimeException('HTTP '.$response->status().': '.mb_substr($response->body(), 0, 300));
+        }
+
+        $data = $response->json();
+        $content = (string) data_get($data, 'choices.0.message.content', '');
+        if ($content === '') {
+            $reasoning = (string) data_get($data, 'choices.0.message.reasoning', '');
+            if ($reasoning !== '') {
+                $content = "[Incomplete output: model stopped inside reasoning phase. Increase max_tokens or retry.]\n\n".$reasoning;
+            }
+        }
+
+        return [
+            'content' => $content,
+            'prompt_tokens' => (int) data_get($data, 'usage.prompt_tokens', 0),
+            'completion_tokens' => (int) data_get($data, 'usage.completion_tokens', 0),
+        ];
+    }
+
+    /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
+    private function parseAnthropic(Response $response): array
+    {
+        if ($response->failed()) {
+            throw new RuntimeException('HTTP '.$response->status().': '.mb_substr($response->body(), 0, 300));
+        }
+
+        $data = $response->json();
+
+        return [
+            'content' => (string) data_get($data, 'content.0.text', ''),
+            'prompt_tokens' => (int) data_get($data, 'usage.input_tokens', 0),
+            'completion_tokens' => (int) data_get($data, 'usage.output_tokens', 0),
+        ];
+    }
+
+    /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
+    private function parseGoogle(Response $response): array
+    {
+        if ($response->failed()) {
+            throw new RuntimeException('HTTP '.$response->status().': '.mb_substr($response->body(), 0, 300));
+        }
+
+        $data = $response->json();
+        $parts = [];
+
+        foreach ((array) data_get($data, 'steps', []) as $step) {
+            if (($step['type'] ?? null) !== 'model_output') {
+                continue;
+            }
+            foreach ((array) ($step['content'] ?? []) as $content) {
+                if (($content['type'] ?? null) === 'text' && isset($content['text'])) {
+                    $parts[] = (string) $content['text'];
+                }
+            }
+        }
+
+        $text = implode('', $parts);
+        if ($text === '' && filled(data_get($data, 'output_text'))) {
+            $text = (string) data_get($data, 'output_text');
+        }
+
+        $inputTokens = (int) data_get($data, 'usage.total_input_tokens', 0);
+        $outputTokens = (int) data_get($data, 'usage.total_output_tokens', 0)
+            + (int) data_get($data, 'usage.total_thought_tokens', 0);
+
+        return [
+            'content' => $text,
+            'prompt_tokens' => $inputTokens,
+            'completion_tokens' => $outputTokens,
+        ];
+    }
+
+    private function rollUpDailyUsage(Agent $agent, ?Project $project, bool $success, int $tokens, float $cost): void
+    {
+        $row = AgentUsage::query()->firstOrCreate(
+            [
+                'agent_id' => $agent->id,
+                'project_id' => $project?->id,
+                'usage_date' => now()->toDateString(),
+            ],
+            [
+                'runs_count' => 0,
+                'success_count' => 0,
+                'failed_count' => 0,
+                'tokens_total' => 0,
+                'estimated_cost_usd' => 0,
+            ]
+        );
+
+        $row->increment('runs_count');
+        $row->increment($success ? 'success_count' : 'failed_count');
+        if ($tokens > 0) {
+            $row->increment('tokens_total', $tokens);
+        }
+        if ($cost > 0) {
+            $row->forceFill(['estimated_cost_usd' => (float) $row->estimated_cost_usd + $cost])->save();
+        }
+    }
+
+    private function sanitizeError(string $message, ?string $secret): string
+    {
+        if (filled($secret)) {
+            $message = str_replace((string) $secret, '[REDACTED]', $message);
+        }
+
+        return mb_substr($message, 0, 400);
+    }
+}
