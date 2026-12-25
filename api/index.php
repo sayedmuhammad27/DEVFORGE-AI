@@ -24,4 +24,8 @@ $_ENV['APP_SERVICES_CACHE'] = $tmp.'/bootstrap/cache/services.php';
 $_ENV['VIEW_COMPILED_PATH'] = $tmp.'/storage/framework/views';
 $_ENV['LARAVEL_STORAGE_PATH'] = $tmp.'/storage';
 
+// Normalize SCRIPT_NAME so Symfony HttpFoundation does not strip '/api' as baseUrl on vercel-php.
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['PHP_SELF'] = '/index.php';
+
 require __DIR__.'/../public/index.php';
