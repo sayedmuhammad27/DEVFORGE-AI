@@ -38,11 +38,7 @@ class ModelGateway
             throw new RuntimeException("Agent {$agent->name} has no assigned model configuration.");
         }
 
-        $candidates = array_values(array_filter([
-            $primary,
-            $agent->fallbackModelConfig()->with('provider')->first()
-                ?? $primary->fallbackModel()->with('provider')->first(),
-        ]));
+        $candidates = $this->resolveCandidateChain($agent, $primary);
 
         $run = AgentRun::query()->create([
             'agent_id' => $agent->id,
@@ -63,6 +59,8 @@ class ModelGateway
 
         $lastError = 'No configured provider available.';
         $startedAt = microtime(true);
+        $hasCloud = collect($candidates)->contains(fn (ModelConfig $c): bool => $c->provider && ! $c->provider->is_local);
+        $deadline = $startedAt + ($hasCloud ? 52.0 : 180.0);
 
         foreach ($candidates as $config) {
             $provider = $config->provider;
@@ -76,8 +74,15 @@ class ModelGateway
                 continue;
             }
 
+            $remaining = (int) floor($deadline - microtime(true));
+            if (! $provider->is_local && $remaining < 5) {
+                $lastError .= ' (Remaining serverless time budget exhausted before trying '.$config->model_name.'.)';
+                break;
+            }
+            $attemptTimeout = $provider->is_local ? 180 : min(25, max(8, $remaining));
+
             try {
-                $result = $this->dispatchToProvider($config, (string) $agent->system_prompt, $userPrompt, $context);
+                $result = $this->dispatchToProvider($config, (string) $agent->system_prompt, $userPrompt, $context, $attemptTimeout);
                 $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
                 $totalTokens = $result['prompt_tokens'] + $result['completion_tokens'];
                 $cost = $config->estimateCost($result['prompt_tokens'], $result['completion_tokens']);
@@ -166,8 +171,51 @@ class ModelGateway
         ];
     }
 
+    /** @return array<int, ModelConfig> */
+    private function resolveCandidateChain(Agent $agent, ModelConfig $primary): array
+    {
+        $chain = [];
+        $seen = [];
+
+        $push = static function (?ModelConfig $cfg) use (&$chain, &$seen): void {
+            if (! $cfg || isset($seen[$cfg->id]) || count($chain) >= 4) {
+                return;
+            }
+            $seen[$cfg->id] = true;
+            $chain[] = $cfg;
+        };
+
+        $push($primary);
+        $agentFallback = $agent->fallbackModelConfig()->with('provider')->first();
+        $push($agentFallback);
+
+        $cursor = $primary;
+        while (count($chain) < 4) {
+            $next = $cursor->fallbackModel()->with('provider')->first();
+            if (! $next || isset($seen[$next->id])) {
+                break;
+            }
+            $push($next);
+            $cursor = $next;
+        }
+
+        if ($agentFallback && count($chain) < 4) {
+            $cursor = $agentFallback;
+            while (count($chain) < 4) {
+                $next = $cursor->fallbackModel()->with('provider')->first();
+                if (! $next || isset($seen[$next->id])) {
+                    break;
+                }
+                $push($next);
+                $cursor = $next;
+            }
+        }
+
+        return $chain;
+    }
+
     /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
-    private function dispatchToProvider(ModelConfig $config, string $systemPrompt, string $userPrompt, array $context): array
+    private function dispatchToProvider(ModelConfig $config, string $systemPrompt, string $userPrompt, array $context, int $timeoutSeconds = 25): array
     {
         $provider = $config->provider;
         $baseUrl = rtrim($config->endpoint_override ?: ($provider->base_url ?? ''), '/');
@@ -179,7 +227,7 @@ class ModelGateway
         $driver = $provider->driver;
 
         if ($driver === 'anthropic') {
-            $response = Http::timeout(60)
+            $response = Http::connectTimeout(8)->timeout($timeoutSeconds)
                 ->withHeaders([
                     'x-api-key' => (string) $apiKey,
                     'anthropic-version' => '2023-06-01',
@@ -195,7 +243,7 @@ class ModelGateway
         }
 
         if ($driver === 'google') {
-            $response = Http::timeout(90)
+            $response = Http::connectTimeout(8)->timeout($timeoutSeconds)
                 ->withHeaders([
                     'x-goog-api-key' => (string) $apiKey,
                     'Api-Revision' => '2026-05-20',
@@ -212,7 +260,7 @@ class ModelGateway
             return $this->parseGoogle($response);
         }
 
-        $request = Http::timeout($provider->is_local ? 180 : 90);
+        $request = Http::connectTimeout($provider->is_local ? 15 : 8)->timeout($timeoutSeconds);
         if (filled($apiKey)) {
             $request = $request->withToken((string) $apiKey);
         }

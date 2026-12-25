@@ -263,7 +263,7 @@ class TelegramService
             }
             $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
 
-            return $this->workflow->advanceProject($project, $chatId, 1, $lang)['message'];
+            return $this->workflow->advanceProject($project, $chatId, 1, $lang, true)['message'];
         }
 
         if (in_array($lower, ['/status', '/report', '/laporan'], true)) {

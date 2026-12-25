@@ -180,7 +180,7 @@ class AutonomousWorkflowService
     }
 
     /** @return array{ok:bool, status:string, message:string, task_code?:string} */
-    public function advanceProject(Project $project, ?string $chatId = null, int $maxSteps = 1, string $lang = 'id'): array
+    public function advanceProject(Project $project, ?string $chatId = null, int $maxSteps = 1, string $lang = 'id', bool $retryFailed = false): array
     {
         $isId = $lang === 'id';
         $targetChatId = $this->messenger->resolveDirectorChatId($chatId ?: $project->telegram_chat_id);
@@ -205,7 +205,7 @@ class AutonomousWorkflowService
                 return ['ok' => true, 'status' => 'awaiting_approval', 'message' => $msg];
             }
 
-            $nextTask = $this->findNextReadyTask($project);
+            $nextTask = $this->findNextReadyTask($project, $retryFailed);
             if (! $nextTask) {
                 $gateResult = $this->handleNoReadyTask($project, $targetChatId, $isId);
 
@@ -381,7 +381,7 @@ class AutonomousWorkflowService
             }
 
             $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
-            $result = $this->advanceProject($project, $chatId, 1, $lang);
+            $result = $this->advanceProject($project, $chatId, 1, $lang, true);
 
             return ['reply' => $result['message'], 'project' => $project];
         }
@@ -857,11 +857,12 @@ class AutonomousWorkflowService
         ];
     }
 
-    private function findNextReadyTask(Project $project): ?Task
+    private function findNextReadyTask(Project $project, bool $includeFailed = false): ?Task
     {
+        $statuses = $includeFailed ? ['queued', 'pending', 'failed'] : ['queued', 'pending'];
         $candidates = $project->tasks()
             ->with(['assignedAgent', 'dependencies'])
-            ->whereIn('status', ['queued', 'pending'])
+            ->whereIn('status', $statuses)
             ->orderBy('phase')
             ->orderBy('id')
             ->get();

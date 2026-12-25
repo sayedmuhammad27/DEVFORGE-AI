@@ -34,7 +34,7 @@ class WorkflowController extends Controller
         if (! $project->ceo_authorized_at && $project->tasks()->where('phase', '>', 1)->doesntExist()) {
             $result = $workflow->startAutonomousProject($project, null, 'id');
         } else {
-            $result = $workflow->advanceProject($project, null, 1, 'id');
+            $result = $workflow->advanceProject($project, null, 1, 'id', false);
         }
 
         return response()->json($result + ['project_code' => $project->code]);
@@ -42,10 +42,11 @@ class WorkflowController extends Controller
 
     public function advance(Request $request, Project $project, AutonomousWorkflowService $workflow): JsonResponse|RedirectResponse
     {
+        $retryFailed = ! $request->expectsJson();
         if (! $project->ceo_authorized_at && $project->tasks()->where('phase', '>', 1)->doesntExist()) {
             $result = $workflow->startAutonomousProject($project, null, 'id');
         } else {
-            $result = $workflow->advanceProject($project, null, 1, 'id');
+            $result = $workflow->advanceProject($project, null, 1, 'id', $retryFailed);
         }
 
         if ($request->expectsJson()) {

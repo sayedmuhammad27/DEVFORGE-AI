@@ -283,4 +283,78 @@ class AutonomousWorkflowTest extends TestCase
         $this->withHeaders(['X-Workflow-Secret' => 'wrong'])->postJson(route('api.workflow.tick'))->assertStatus(403);
         $this->withHeaders(['X-Workflow-Secret' => 'tick-secret-999'])->postJson(route('api.workflow.tick'))->assertOk();
     }
+
+    public function test_model_gateway_walks_multihop_fallback_chain_and_lanjut_retries_failed_task(): void
+    {
+        $provider = \App\Models\ModelProvider::query()->where('slug', 'ollama')->firstOrFail();
+
+        $m3 = \App\Models\ModelConfig::query()->create([
+            'provider_id' => $provider->id,
+            'name' => 'Fallback Hop 3',
+            'slug' => 'hop-3',
+            'model_name' => 'hop-3:latest',
+            'max_tokens' => 512,
+            'status' => 'active',
+        ]);
+        $m2 = \App\Models\ModelConfig::query()->create([
+            'provider_id' => $provider->id,
+            'name' => 'Fallback Hop 2',
+            'slug' => 'hop-2',
+            'model_name' => 'hop-2:latest',
+            'max_tokens' => 512,
+            'fallback_model_config_id' => $m3->id,
+            'status' => 'active',
+        ]);
+        $m1 = \App\Models\ModelConfig::query()->create([
+            'provider_id' => $provider->id,
+            'name' => 'Primary Hop 1',
+            'slug' => 'hop-1',
+            'model_name' => 'hop-1:latest',
+            'max_tokens' => 512,
+            'fallback_model_config_id' => $m2->id,
+            'status' => 'active',
+        ]);
+
+        $ba = Agent::query()->where('slug', 'business-analyst')->firstOrFail();
+        $ba->forceFill(['model_config_id' => $m1->id, 'fallback_model_config_id' => null])->save();
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+            '*/chat/completions' => Http::sequence()
+                ->push(['error' => ['message' => 'rate limited']], 429)
+                ->push(['error' => ['message' => 'upstream overloaded']], 503)
+                ->push([
+                    'choices' => [['message' => ['content' => 'BRD & SRS lengkap berhasil dibuat melalui fallback hop 3.']]],
+                    'usage' => ['prompt_tokens' => 25, 'completion_tokens' => 20],
+                ], 200),
+        ]);
+
+        $project = Project::query()->create([
+            'code' => 'DF-PRJ-FB1',
+            'name' => 'Retry Test',
+            'slug' => 'retry-test',
+            'brief' => 'Verify multi-hop fallback and failed task retry.',
+            'auto_mode' => true,
+            'ceo_authorized_at' => now(),
+            'telegram_chat_id' => '8002354200',
+            'created_by' => $this->director->id,
+        ]);
+
+        $task = $project->tasks()->create([
+            'code' => 'DF-PRJ-FB1-T02',
+            'title' => 'Author BRD and SRS',
+            'phase' => 3,
+            'status' => 'failed',
+            'assigned_agent_id' => $ba->id,
+        ]);
+
+        $res = $this->withHeaders(['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret-auto'])
+            ->postJson(route('api.telegram.webhook'), [
+                'update_id' => 501,
+                'message' => ['chat' => ['id' => 8002354200], 'from' => ['id' => 8002354200], 'text' => '/lanjut'],
+            ])->assertOk();
+
+        $this->assertSame('completed', $task->fresh()->status);
+        $this->assertStringContainsString('hop-3:latest', (string) $res->json('reply'));
+    }
 }
