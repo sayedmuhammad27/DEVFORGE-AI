@@ -272,12 +272,13 @@ class OfficeActivityService
         return $feedback;
     }
 
-    public function generateProjectReport(?Project $project = null): string
+    public function generateProjectReport(?Project $project = null, string $lang = 'en'): string
     {
         $meeting = OfficeMeeting::query()->where('status', 'active')->latest('started_at')->first();
         $pendingApprovals = Approval::query()->where('status', 'pending')->count();
         $agents = Agent::query()->orderBy('sort_order')->get();
         $activeAgents = $agents->filter(fn (Agent $a): bool => $a->status !== AgentStatus::OFFLINE)->count();
+        $isId = $lang === 'id';
 
         if ($project) {
             $tasks = Task::query()->where('project_id', $project->id)->get();
@@ -286,6 +287,18 @@ class OfficeActivityService
             $review = $tasks->where('status', 'review')->count();
             $open = $tasks->whereIn('status', ['pending', 'queued', 'in_progress'])->count();
             $sketch = DesignSketch::query()->where('project_id', $project->id)->latest()->first();
+
+            if ($isId) {
+                return implode("\n", [
+                    "Laporan PM: {$project->code} ({$project->name})",
+                    "Fase: {$project->phase}/13 ({$project->phaseLabel()}) | Status: {$project->status} | Prioritas: {$project->priority}",
+                    "Task: {$done} selesai, {$open} berjalan/antre, {$review} review, {$blocked} terblokir/gagal (total {$tasks->count()})",
+                    'Gate Rilis: '.($project->hasCriticalReleaseBlocker() ? 'TERBLOKIR (ada temuan kritis QA/Security)' : 'Aman (belum ada blocker kritis)'),
+                    'Sketsa Desain: '.($sketch ? "v{$sketch->version} {$sketch->status} ({$sketch->title})" : 'Belum dibuat'),
+                    "Approval Tertunda (perusahaan): {$pendingApprovals}",
+                    'Rapat Aktif: '.($meeting ? $meeting->title : 'Tidak ada'),
+                ]);
+            }
 
             $lines = [
                 "PM Report: {$project->code} ({$project->name})",
@@ -301,6 +314,23 @@ class OfficeActivityService
         }
 
         $projects = Project::query()->whereNotIn('status', ['delivered', 'archived'])->get();
+        if ($isId) {
+            $lines = [
+                'Laporan Status PM (DEVFORGE AI)',
+                "Agent Aktif/Online: {$activeAgents}/{$agents->count()}",
+                "Proyek Aktif: {$projects->count()}",
+                "Approval Tertunda: {$pendingApprovals}",
+                'Rapat Aktif: '.($meeting ? "{$meeting->title} (".implode(', ', $meeting->participant_slugs).')' : 'Tidak ada'),
+            ];
+            foreach ($projects->take(5) as $p) {
+                $total = $p->tasks()->count();
+                $done = $p->tasks()->where('status', 'completed')->count();
+                $lines[] = "- {$p->code} {$p->name}: Fase {$p->phase}, {$done}/{$total} task selesai";
+            }
+
+            return implode("\n", $lines);
+        }
+
         $lines = [
             'PM Status Report (DEVFORGE AI)',
             "Agents Online/Active: {$activeAgents}/{$agents->count()}",

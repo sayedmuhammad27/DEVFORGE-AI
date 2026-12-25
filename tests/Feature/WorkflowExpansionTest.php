@@ -199,5 +199,49 @@ class WorkflowExpansionTest extends TestCase
         $report = $service->generateProjectReport($project);
         $this->assertStringContainsString('DF-PRJ-R01', $report);
         $this->assertStringContainsString('total 0', $report);
+
+        $reportId = $service->generateProjectReport($project, 'id');
+        $this->assertStringContainsString('Laporan PM: DF-PRJ-R01', $reportId);
+    }
+
+    public function test_telegram_supports_indonesian_and_english_commands_and_tags(): void
+    {
+        Http::fake(['https://api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+
+        CompanySetting::setSecret('telegram_bot_token', 'fake-token-123');
+        CompanySetting::setSecret('telegram_webhook_secret', 'hook-secret-xyz');
+        CompanySetting::setValue('telegram_allowed_user_ids', '777888');
+
+        $headers = ['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret-xyz'];
+
+        $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
+            'update_id' => 21,
+            'message' => ['chat' => ['id' => 777888], 'from' => ['id' => 777888], 'text' => '/proyek Aplikasi Kasir | Kelola stok barang dan laporan harian'],
+        ])->assertOk()->assertJsonPath('status', 'processed');
+        $this->assertDatabaseHas('projects', ['name' => 'Aplikasi Kasir']);
+
+        $resReport = $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
+            'update_id' => 22,
+            'message' => ['chat' => ['id' => 777888], 'from' => ['id' => 777888], 'text' => '/laporan'],
+        ])->assertOk();
+        $this->assertStringContainsString('Laporan PM:', (string) $resReport->json('reply'));
+
+        $resTag = $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
+            'update_id' => 23,
+            'message' => ['chat' => ['id' => 777888], 'from' => ['id' => 777888], 'text' => '@desainer buat sketsa awal halaman kasir'],
+        ])->assertOk();
+        $this->assertStringContainsString('sketsa Design Board', (string) $resTag->json('reply'));
+
+        $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
+            'update_id' => 24,
+            'message' => ['chat' => ['id' => 777888], 'from' => ['id' => 777888], 'text' => '/rapat @manajer @peninjau Review Kasir'],
+        ])->assertOk();
+        $this->assertSame('meeting_room', Agent::query()->where('slug', 'code-reviewer')->first()->effectiveActivityLocation());
+
+        $resEnd = $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
+            'update_id' => 25,
+            'message' => ['chat' => ['id' => 777888], 'from' => ['id' => 777888], 'text' => '/selesairapat'],
+        ])->assertOk();
+        $this->assertStringContainsString('Rapat selesai:', (string) $resEnd->json('reply'));
     }
 }

@@ -109,8 +109,8 @@
             </form>
 
             <div class="rounded-lg border border-[#272A34] bg-[#0D0E12] p-4 text-xs text-[#CBD5E1] space-y-2">
-                <p class="font-semibold text-[#F4F4F5]">Available Telegram Commands &amp; Agent Tags</p>
-                <p class="font-mono text-[11px] text-[#A1A1AA]">/project Name | Project brief<br>/status or /report<br>/meeting @pm @backend Topic<br>/endmeeting<br>@ceo @pm @ba @architect @uiux @frontend @backend @database @qa @security @reviewer @devops @all</p>
+                <p class="font-semibold text-[#F4F4F5]">Available Telegram Commands &amp; Agent Tags (ID / EN)</p>
+                <p class="font-mono text-[11px] text-[#A1A1AA]">/proyek Nama | Brief (or /project Name | Brief)<br>/laporan or /report or /status<br>/rapat @pm @backend Topik (or /meeting ...)<br>/selesairapat (or /endmeeting)<br>@ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua</p>
                 <p class="text-[11px] text-[#A1A1AA]">Only numeric user IDs listed in Allowed Telegram User IDs can command DEVFORGE AI. Unauthorized messages are rejected and logged in Audit Logs.</p>
             </div>
         </x-panel>

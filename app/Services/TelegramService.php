@@ -16,35 +16,46 @@ class TelegramService
         'ceo' => 'ceo',
         'pm' => 'project-manager',
         'manager' => 'project-manager',
+        'manajer' => 'project-manager',
         'project-manager' => 'project-manager',
         'ba' => 'business-analyst',
         'analyst' => 'business-analyst',
+        'analis' => 'business-analyst',
         'business-analyst' => 'business-analyst',
         'architect' => 'system-architect',
         'arch' => 'system-architect',
+        'arsitek' => 'system-architect',
         'system-architect' => 'system-architect',
         'uiux' => 'ui-ux-designer',
         'ui' => 'ui-ux-designer',
         'ux' => 'ui-ux-designer',
         'designer' => 'ui-ux-designer',
+        'desain' => 'ui-ux-designer',
+        'desainer' => 'ui-ux-designer',
         'ui-ux-designer' => 'ui-ux-designer',
         'frontend' => 'frontend-developer',
         'fe' => 'frontend-developer',
+        'tampilan' => 'frontend-developer',
         'frontend-developer' => 'frontend-developer',
         'backend' => 'backend-developer',
         'be' => 'backend-developer',
+        'server' => 'backend-developer',
         'backend-developer' => 'backend-developer',
         'database' => 'database-engineer',
         'db' => 'database-engineer',
+        'basisdata' => 'database-engineer',
         'database-engineer' => 'database-engineer',
         'qa' => 'qa-engineer',
         'tester' => 'qa-engineer',
+        'penguji' => 'qa-engineer',
         'qa-engineer' => 'qa-engineer',
         'security' => 'security-engineer',
         'sec' => 'security-engineer',
+        'keamanan' => 'security-engineer',
         'security-engineer' => 'security-engineer',
         'reviewer' => 'code-reviewer',
         'review' => 'code-reviewer',
+        'peninjau' => 'code-reviewer',
         'ponytail' => 'code-reviewer',
         'code-reviewer' => 'code-reviewer',
         'devops' => 'devops-engineer',
@@ -59,6 +70,19 @@ class TelegramService
         private readonly AuditService $audit,
     ) {}
 
+    public function detectLanguage(string $text): string
+    {
+        $lower = strtolower($text);
+        if (preg_match('/^\/(bantuan|mulai|laporan|rapat|selesairapat|akhiri|proyek|projek)\b/', $lower)) {
+            return 'id';
+        }
+        if (preg_match('/\b(buat|bikin|sketsa|desain|rapat|bantuan|laporan|proyek|projek|tolong|bisa|saya|kamu|anda|cek|revisi|perbaiki|tambah|hapus|mulai|akhiri|selesai|kirim|ubah|siapa|apa|kenapa|bagaimana|untuk|dengan|yang|dari|tidak|jangan|belum|sudah|dan|atau|sekarang|halo|hai|pagi|siang|malam|semua|peninjau|keamanan|manajer|analis|arsitek|penguji|tampilan|basisdata)\b/', $lower)) {
+            return 'id';
+        }
+
+        return 'en';
+    }
+
     /** @return array<int, string> */
     public function parseTaggedSlugs(string $text): array
     {
@@ -69,7 +93,7 @@ class TelegramService
         $slugs = [];
         foreach ($matches[1] as $raw) {
             $key = strtolower($raw);
-            if ($key === 'all') {
+            if ($key === 'all' || $key === 'semua') {
                 return Agent::query()->orderBy('sort_order')->pluck('slug')->all();
             }
             if (isset(self::TAG_ALIASES[$key])) {
@@ -99,7 +123,7 @@ class TelegramService
         $taggedSlugs = $this->parseTaggedSlugs($text);
 
         if (! $this->isAuthorizedUser($fromUserId)) {
-            $reply = 'Access denied. Register your Telegram numeric user ID in DEVFORGE AI Settings.';
+            $reply = "Akses ditolak. Daftarkan ID numerik Telegram Anda di Settings DEVFORGE AI.\nAccess denied. Register your numeric Telegram user ID in DEVFORGE AI Settings.";
             TelegramMessage::query()->create([
                 'telegram_update_id' => $updateId,
                 'chat_id' => $chatId,
@@ -200,61 +224,83 @@ class TelegramService
     private function processCommand(string $text, array $taggedSlugs, ?User $director, ?Project &$project): string
     {
         $lower = strtolower($text);
+        $lang = $this->detectLanguage($text);
+        $isId = $lang === 'id';
 
-        if ($lower === '/start' || $lower === '/help') {
+        if (in_array($lower, ['/start', '/help', '/bantuan', '/mulai'], true)) {
             return implode("\n", [
-                'DEVFORGE AI Telegram Control Ready.',
-                'Commands:',
+                'DEVFORGE AI Telegram Control Ready (ID / EN).',
+                '',
+                'Bahasa Indonesia:',
+                '- /proyek Nama | Deskripsi brief lengkap',
+                '- /laporan atau /status (laporan PM dari database asli)',
+                '- /rapat @pm @backend Topik (kumpulkan agent di ruang rapat)',
+                '- /selesairapat (kembalikan agent ke meja)',
+                '- @tag instruksi (bisa Bahasa Indonesia atau English)',
+                '',
+                'English:',
                 '- /project Name | Detailed project brief',
-                '- /status or /report (PM report from live DB)',
-                '- /meeting @pm @backend Topic (gathers agents in Meeting Room)',
-                '- /endmeeting (returns agents to desks)',
-                '- @tag instruction (dispatch to specific agent)',
-                'Tags: @ceo @pm @ba @architect @uiux @frontend @backend @database @qa @security @reviewer @devops @all',
+                '- /report or /status (live PM report from database)',
+                '- /meeting @pm @backend Topic (gather agents at table)',
+                '- /endmeeting (return agents to desks)',
+                '',
+                'Tags (ID/EN): @ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@db/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua',
             ]);
         }
 
-        if ($lower === '/status' || $lower === '/report') {
+        if (in_array($lower, ['/status', '/report', '/laporan'], true)) {
             $project = Project::query()->latest()->first();
 
-            return $this->activity->generateProjectReport($project);
+            return $this->activity->generateProjectReport($project, $lang);
         }
 
-        if (str_starts_with($lower, '/endmeeting')) {
+        if (preg_match('/^\/(endmeeting|selesairapat|akhiri)\b/', $lower)) {
             $ended = $this->activity->endMeeting(null, $director);
 
-            return $ended
-                ? "Meeting ended: {$ended->title}. Agents returned to desks."
-                : 'No active meeting running.';
+            if ($ended) {
+                return $isId
+                    ? "Rapat selesai: {$ended->title}. Semua agent kembali ke mejanya."
+                    : "Meeting ended: {$ended->title}. Agents returned to desks.";
+            }
+
+            return $isId ? 'Tidak ada rapat yang sedang aktif.' : 'No active meeting running.';
         }
 
-        if (str_starts_with($lower, '/meeting')) {
-            $topic = trim(preg_replace('/^\/meeting\b/i', '', $text) ?? '');
-            $topicClean = trim(preg_replace('/@[a-zA-Z0-9_-]+/', '', $topic) ?? '') ?: 'Team Sync';
+        if (preg_match('/^\/(meeting|rapat)\b/', $lower)) {
+            $topic = trim(preg_replace('/^\/(meeting|rapat)\b/i', '', $text) ?? '');
+            $topicClean = trim(preg_replace('/@[a-zA-Z0-9_-]+/', '', $topic) ?? '') ?: ($isId ? 'Rapat Tim' : 'Team Sync');
             $participants = $taggedSlugs !== [] ? $taggedSlugs : ['ceo', 'project-manager', 'backend-developer', 'ui-ux-designer'];
             $project = Project::query()->latest()->first();
             $meeting = $this->activity->startMeeting($participants, $topicClean, $topic, $project, $director);
 
-            return "Meeting started: {$meeting->title}\nParticipants gathered: ".implode(', ', $meeting->participant_slugs);
+            return $isId
+                ? "Rapat dimulai: {$meeting->title}\nPeserta berkumpul: ".implode(', ', $meeting->participant_slugs)
+                : "Meeting started: {$meeting->title}\nParticipants gathered: ".implode(', ', $meeting->participant_slugs);
         }
 
-        if (str_starts_with($lower, '/project')) {
+        if (preg_match('/^\/(project|proyek|projek)\b/', $lower)) {
             if (! $director) {
-                return 'No active Human Director account exists yet. Complete /setup first.';
+                return $isId
+                    ? 'Akun Human Director belum aktif. Selesaikan /setup terlebih dahulu.'
+                    : 'No active Human Director account exists yet. Complete /setup first.';
             }
-            $body = trim(preg_replace('/^\/project\b/i', '', $text) ?? '');
+            $body = trim(preg_replace('/^\/(project|proyek|projek)\b/i', '', $text) ?? '');
             if (str_contains($body, '|')) {
                 [$name, $brief] = array_map('trim', explode('|', $body, 2));
             } else {
-                $name = mb_substr($body, 0, 50) ?: 'Telegram Project';
+                $name = mb_substr($body, 0, 50) ?: ($isId ? 'Proyek Telegram' : 'Telegram Project');
                 $brief = $body;
             }
             if (mb_strlen($brief) < 10) {
-                return 'Brief is too short. Use: /project Project Name | Describe goals and features.';
+                return $isId
+                    ? 'Brief terlalu singkat. Format: /proyek Nama Proyek | Jelaskan tujuan dan fitur.'
+                    : 'Brief is too short. Use: /project Project Name | Describe goals and features.';
             }
             $project = $this->orchestrator->createProjectFromBrief($director, $name, $brief, 'normal', 'laravel-livewire-tailwind');
 
-            return "Project {$project->code} ({$project->name}) created and submitted to @ceo.\nRun /report anytime for live PM status.";
+            return $isId
+                ? "Proyek {$project->code} ({$project->name}) dibuat dan diteruskan ke @ceo.\nKirim /laporan kapan saja untuk status PM terbaru."
+                : "Project {$project->code} ({$project->name}) created and submitted to @ceo.\nRun /report anytime for live PM status.";
         }
 
         if ($taggedSlugs !== []) {
@@ -271,27 +317,34 @@ class TelegramService
                     recipientType: 'agent',
                     recipientAgent: $agent,
                     eventType: 'telegram_directive',
-                    payload: ['text' => $text, 'source' => 'telegram'],
+                    payload: ['text' => $text, 'source' => 'telegram', 'language' => $lang],
                     project: $project,
                     priority: 'normal',
                 );
 
-                if ($agent->slug === 'ui-ux-designer' && preg_match('/sketch|sketsa|wireframe|design board/i', $text)) {
+                if ($agent->slug === 'ui-ux-designer' && preg_match('/sketch|sketsa|wireframe|design board|papan desain|rancang|desain awal/i', $text)) {
                     $sketch = $this->activity->createDesignSketch($project, null, $text, null, $director);
-                    $replies[] = "{$agent->name}: drafted Design Board sketch v{$sketch->version} ({$sketch->title}).";
+                    $replies[] = $isId
+                        ? "{$agent->name}: sketsa Design Board v{$sketch->version} dibuat ({$sketch->title})."
+                        : "{$agent->name}: drafted Design Board sketch v{$sketch->version} ({$sketch->title}).";
                     continue;
                 }
 
                 if ($autoLlm) {
-                    $res = $this->gateway->invoke($agent, $text, $project);
+                    $langHint = $isId
+                        ? "\n\n[Balas langsung dalam Bahasa Indonesia yang jelas dan jujur.]"
+                        : "\n\n[Respond directly and honestly in English.]";
+                    $res = $this->gateway->invoke($agent, $text.$langHint, $project);
                     $replies[] = $res['ok']
                         ? "{$agent->name} ({$res['model']}): ".mb_substr((string) $res['content'], 0, 500)
                         : "{$agent->name} error: {$res['error']}";
                     if ($res['ok'] && in_array($agent->slug, ['backend-developer', 'database-engineer'], true)) {
-                        $this->activity->sendToServerRoom($agent, 'Saving output to Server Room', $project, 45);
+                        $this->activity->sendToServerRoom($agent, $isId ? 'Menyimpan output ke Ruang Server' : 'Saving output to Server Room', $project, 45);
                     }
                 } else {
-                    $replies[] = "{$agent->name}: command queued on message bus.";
+                    $replies[] = $isId
+                        ? "{$agent->name}: perintah masuk antrean message bus."
+                        : "{$agent->name}: command queued on message bus.";
                 }
             }
 
@@ -302,9 +355,13 @@ class TelegramService
             $name = mb_substr(strtok($text, "\n") ?: $text, 0, 60);
             $project = $this->orchestrator->createProjectFromBrief($director, $name, $text, 'normal', 'laravel-livewire-tailwind');
 
-            return "Brief received as project {$project->code} ({$project->name}) and routed to @ceo.\nTip: tag agents anytime with @pm, @uiux, @backend, @reviewer, etc.";
+            return $isId
+                ? "Brief diterima sebagai proyek {$project->code} ({$project->name}) dan diteruskan ke @ceo.\nTip: tag agent dengan @pm/@manajer, @uiux/@desainer, @backend/@server, @reviewer/@peninjau."
+                : "Brief received as project {$project->code} ({$project->name}) and routed to @ceo.\nTip: tag agents anytime with @pm, @uiux, @backend, @reviewer, etc.";
         }
 
-        return 'Unrecognized message. Send /help to see commands and @agent tags.';
+        return $isId
+            ? 'Pesan belum dikenali. Kirim /bantuan atau /help untuk melihat daftar perintah dan @tag agent.'
+            : 'Unrecognized message. Send /help or /bantuan to see commands and @agent tags.';
     }
 }
