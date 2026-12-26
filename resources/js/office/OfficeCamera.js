@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export class OfficeCamera {
     constructor(width, height, domElement) {
-        this.frustumSize = 48;
+        this.frustumSize = 52;
         this.aspect = Math.max(width / Math.max(height, 1), 0.4);
         this.camera = new THREE.OrthographicCamera(
             (-this.frustumSize * this.aspect) / 2,
@@ -11,12 +11,12 @@ export class OfficeCamera {
             this.frustumSize / 2,
             -this.frustumSize / 2,
             0.1,
-            260
+            280
         );
 
-        this.defaultPosition = new THREE.Vector3(48, 42, 58);
-        this.defaultTarget = new THREE.Vector3(0, 0.8, 5.4);
-        this.defaultZoom = 0.84;
+        this.defaultPosition = new THREE.Vector3(54, 44, 62);
+        this.defaultTarget = new THREE.Vector3(4.5, 0.8, 5.4);
+        this.defaultZoom = 0.82;
         this.camera.position.copy(this.defaultPosition);
         this.camera.zoom = this.defaultZoom;
         this.camera.updateProjectionMatrix();
@@ -37,11 +37,12 @@ export class OfficeCamera {
 
     setPreset(name, reduceMotion = false) {
         const presets = {
-            overview: { pos: new THREE.Vector3(48, 42, 58), target: new THREE.Vector3(0, 0.8, 5.4), zoom: this.defaultZoom },
-            plan: { pos: new THREE.Vector3(0, 74, 5.6), target: new THREE.Vector3(0, 0, 5.4), zoom: 0.82 },
+            overview: { pos: new THREE.Vector3(54, 44, 62), target: new THREE.Vector3(4.5, 0.8, 5.4), zoom: this.defaultZoom },
+            plan: { pos: new THREE.Vector3(4.5, 80, 5.6), target: new THREE.Vector3(4.5, 0, 5.4), zoom: 0.78 },
             closeup: { pos: new THREE.Vector3(20, 18, 28), target: new THREE.Vector3(0, 0.9, 9.0), zoom: 1.5 },
-            lobby: { pos: new THREE.Vector3(18, 16, 48), target: new THREE.Vector3(0, 0.8, 28.0), zoom: 1.38 },
+            lobby: { pos: new THREE.Vector3(12, 16, 48), target: new THREE.Vector3(-4, 0.8, 28.0), zoom: 1.38 },
             garden: { pos: new THREE.Vector3(34, 17, 46), target: new THREE.Vector3(19.5, 0.8, 28.5), zoom: 1.55 },
+            dorm: { pos: new THREE.Vector3(52, 22, 18), target: new THREE.Vector3(35.0, 1.2, 0.0), zoom: 1.52 },
         };
         const p = presets[name] || presets.overview;
 

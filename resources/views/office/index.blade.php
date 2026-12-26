@@ -14,6 +14,7 @@
                 <button type="button" data-preset="closeup" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Close up</button>
                 <button type="button" data-preset="lobby" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Lobby</button>
                 <button type="button" data-preset="garden" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Garden &amp; Games</button>
+                <button type="button" data-preset="dorm" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Mess / Dorm</button>
                 <button type="button" id="reset-camera-btn" class="min-h-[36px] rounded-lg border border-[#343846] bg-[#181A22] px-2.5 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]">Reset view</button>
             </div>
 
@@ -201,13 +202,13 @@
             </div>
         </div>
 
-        {{-- Right Inspector Drawer (Agent / Facility / Live Status Update) --}}
+        {{-- Right Inspector Drawer (Fixed header + independent smooth scrollable body) --}}
         <aside
             id="office-inspector"
             aria-label="Selected office item details"
-            class="df-hud-surface fixed inset-x-0 bottom-0 z-20 hidden max-h-[70dvh] overflow-y-auto rounded-t-[12px] p-5 sm:inset-x-auto sm:top-[4.25rem] sm:right-3 sm:bottom-[10.25rem] sm:w-[348px] sm:max-h-none sm:rounded-[10px]"
+            class="df-hud-surface fixed inset-x-0 bottom-0 z-30 hidden max-h-[72dvh] flex-col overflow-hidden rounded-t-[12px] sm:inset-x-auto sm:top-[4.25rem] sm:right-3 sm:bottom-[10.5rem] sm:w-[356px] sm:max-h-[calc(100dvh-15.5rem)] sm:rounded-[10px]"
         >
-            <div class="flex items-start justify-between gap-2 border-b border-[#272A34] pb-3">
+            <div class="flex shrink-0 items-start justify-between gap-2 border-b border-[#272A34] px-5 pt-4 pb-3">
                 <div class="min-w-0">
                     <p id="inspector-eyebrow" class="text-[11px] font-semibold text-[#A1A1AA]"></p>
                     <h2 id="inspector-title" class="truncate text-base font-bold text-[#F4F4F5]"></h2>
@@ -216,12 +217,12 @@
                     type="button"
                     id="inspector-close-btn"
                     aria-label="Close details panel"
-                    class="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[#343846] bg-[#181A22] text-[#A1A1AA] hover:text-white"
+                    class="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-[#343846] bg-[#181A22] text-[#A1A1AA] hover:text-white"
                 >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
                 </button>
             </div>
-            <div id="inspector-body" class="mt-4 space-y-3 text-sm"></div>
+            <div id="inspector-body" class="df-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-3 text-sm"></div>
         </aside>
 
         {{-- Footer Status Strip --}}
@@ -272,6 +273,21 @@
                 div.textContent = str == null ? '' : String(str);
                 return div.innerHTML;
             }
+
+            function openInspector() {
+                inspector.classList.remove('hidden');
+                inspector.classList.add('flex');
+                inspectorBody.scrollTop = 0;
+            }
+
+            function closeInspector() {
+                inspector.classList.add('hidden');
+                inspector.classList.remove('flex');
+            }
+
+            // Prevent mouse wheel / touch scroll inside the drawer from zooming the 3D camera.
+            inspector.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+            inspector.addEventListener('pointerdown', (e) => e.stopPropagation());
 
             function renderAgentInspector(agent) {
                 inspectorEyebrow.textContent = `${agent.code} / ${agent.department || 'Department'}`;
@@ -326,7 +342,7 @@
                         ${agent.slug === 'ui-ux-designer' ? `<a href="{{ route('design-board.index') }}" class="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#343846] bg-[#181A22] px-4 text-xs font-semibold text-[#F4F4F5] hover:bg-[#222530]">Open Design Board</a>` : ''}
                     </div>
                 `;
-                inspector.classList.remove('hidden');
+                openInspector();
             }
 
             function renderFacilityInspector(facility) {
@@ -338,7 +354,7 @@
                         <a href="${escapeHtml(facility.url)}" class="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-[#FB923C] px-4 text-xs font-semibold text-[#09090B] hover:bg-[#F97316]">Open ${escapeHtml(facility.name)}</a>
                     </div>
                 `;
-                inspector.classList.remove('hidden');
+                openInspector();
             }
 
             function renderStatusUpdateDrawer() {
@@ -369,7 +385,7 @@
                     `;
                 }).join('');
                 inspectorBody.innerHTML = `<div class="space-y-2">${rows}</div>`;
-                inspector.classList.remove('hidden');
+                openInspector();
             }
 
             function renderTeamChatDrawer() {
@@ -409,7 +425,7 @@
                         ${chatHtml}
                     </div>
                 `;
-                inspector.classList.remove('hidden');
+                openInspector();
             }
 
             function updateNoticeCard(notices) {
@@ -559,10 +575,10 @@
 
             document.getElementById('team-chat-btn').addEventListener('click', renderTeamChatDrawer);
             document.getElementById('status-update-btn').addEventListener('click', renderStatusUpdateDrawer);
-            document.getElementById('inspector-close-btn').addEventListener('click', () => inspector.classList.add('hidden'));
+            document.getElementById('inspector-close-btn').addEventListener('click', closeInspector);
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
-                    inspector.classList.add('hidden');
+                    closeInspector();
                     liftMenu.classList.add('hidden');
                     liftBtn.setAttribute('aria-expanded', 'false');
                     settingsPanel.classList.add('hidden');

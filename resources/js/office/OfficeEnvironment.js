@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CORRIDOR_ZS, FLOOR_CENTER_Z, FLOOR_DEPTH, FLOOR_WIDTH } from './SpatialLayout.js';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { CORRIDOR_ZS, DORM_BOUNDS, DORM_BUNK_ZS, FLOOR_CENTER_Z, FLOOR_DEPTH, FLOOR_WIDTH } from './SpatialLayout.js';
 
 export function buildOfficeEnvironment() {
     const group = new THREE.Group();
@@ -19,22 +20,24 @@ export function buildOfficeEnvironment() {
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Wide lined corridor strips matching SpatialLayout CORRIDOR_ZS.
+    // Wide lined corridor strips matching SpatialLayout CORRIDOR_ZS (strictly West of Dormitory wall x=30.8).
     const corridorMat = new THREE.MeshStandardMaterial({ color: 0x11151e, roughness: 0.85, metalness: 0.08 });
     const laneLineMat = new THREE.MeshBasicMaterial({ color: 0x262d3d });
     for (const cz of CORRIDOR_ZS) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH - 4.0, 0.025, 3.0), corridorMat);
-        strip.position.set(0, 0.013, cz);
+        const stripW = cz < 20 ? 59.0 : 66.0;
+        const stripX = cz < 20 ? -0.5 : 0.0;
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(stripW, 0.025, 3.0), corridorMat);
+        strip.position.set(stripX, 0.013, cz);
         strip.receiveShadow = true;
         group.add(strip);
 
-        const edgeA = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_WIDTH - 4.5, 0.06), laneLineMat);
+        const edgeA = new THREE.Mesh(new THREE.PlaneGeometry(stripW - 0.5, 0.06), laneLineMat);
         edgeA.rotation.x = -Math.PI / 2;
-        edgeA.position.set(0, 0.028, cz - 1.45);
+        edgeA.position.set(stripX, 0.028, cz - 1.45);
         group.add(edgeA);
-        const edgeB = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_WIDTH - 4.5, 0.06), laneLineMat);
+        const edgeB = new THREE.Mesh(new THREE.PlaneGeometry(stripW - 0.5, 0.06), laneLineMat);
         edgeB.rotation.x = -Math.PI / 2;
-        edgeB.position.set(0, 0.028, cz + 1.45);
+        edgeB.position.set(stripX, 0.028, cz + 1.45);
         group.add(edgeB);
     }
 
@@ -354,13 +357,139 @@ export function buildOfficeEnvironment() {
         group.add(createPlant(px, pz));
     }
 
+    // === EAST WING MESS / DORMITORY (6 double bunkbeds + 1 single cot = 13 full berths) ===
+    const dormGroup = new THREE.Group();
+    dormGroup.name = 'mess_dormitory';
+    const dormW = DORM_BOUNDS.maxX - DORM_BOUNDS.minX;
+    const dormD = DORM_BOUNDS.maxZ - DORM_BOUNDS.minZ;
+    const dormRug = new THREE.Mesh(
+        new THREE.BoxGeometry(dormW, 0.05, dormD),
+        new THREE.MeshStandardMaterial({ color: 0x231f2e, roughness: 0.94 })
+    );
+    dormRug.position.set(DORM_BOUNDS.centerX, 0.025, DORM_BOUNDS.centerZ);
+    dormRug.receiveShadow = true;
+    dormGroup.add(dormRug);
+
+    // Back (+X east outer wall) + North (-Z) + South (+Z) low cozy walls; West (-X) stays open at doorways!
+    const eastDormWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, dormD), wallMat);
+    eastDormWall.position.set(DORM_BOUNDS.maxX, 1.5, DORM_BOUNDS.centerZ);
+    eastDormWall.castShadow = true;
+    dormGroup.add(eastDormWall);
+    const northDormWall = new THREE.Mesh(new THREE.BoxGeometry(dormW, 2.2, 0.24), wallMat);
+    northDormWall.position.set(DORM_BOUNDS.centerX, 1.1, DORM_BOUNDS.minZ);
+    dormGroup.add(northDormWall);
+    const southDormWall = new THREE.Mesh(new THREE.BoxGeometry(dormW, 1.2, 0.24), wallMat);
+    southDormWall.position.set(DORM_BOUNDS.centerX, 0.6, DORM_BOUNDS.maxZ);
+    dormGroup.add(southDormWall);
+    const westGlassLower = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 2.8), glassMat);
+    for (const wz of [-6.2, 6.2]) {
+        const wg = westGlassLower.clone();
+        wg.position.set(DORM_BOUNDS.minX, 0.9, wz);
+        dormGroup.add(wg);
+    }
+
+    const mattressMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const blanketColors = [0x334155, 0x1e3a5f, 0x4c1d45, 0x7c2d12, 0x1f4e45, 0x3b3355];
+
+    DORM_BUNK_ZS.forEach((bz, idx) => {
+        const bMat = new THREE.MeshStandardMaterial({ color: blanketColors[idx % blanketColors.length], roughness: 0.92 });
+        const bunk = buildBunkBed(darkMetalMat, walnutMat, mattressMat, pillowMat, bMat, true);
+        bunk.position.set(36.7, 0, bz);
+        dormGroup.add(bunk);
+
+        // Cozy warm bedside sconce along the East wall per bunk.
+        const sconce = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.26, 0.22),
+            new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfb923c, emissiveIntensity: 1.0 })
+        );
+        sconce.position.set(DORM_BOUNDS.maxX - 0.24, 1.55, bz + 1.15);
+        dormGroup.add(sconce);
+    });
+
+    // 13th berth: cozy single cot centered at z = 0.0.
+    const singleBlanket = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.92 });
+    const cot = buildBunkBed(darkMetalMat, walnutMat, mattressMat, pillowMat, singleBlanket, false);
+    cot.position.set(36.7, 0, 0.0);
+    dormGroup.add(cot);
+
+    const dormLabelEl = document.createElement('div');
+    dormLabelEl.className = 'df-office-label df-office-label-facility';
+    dormLabelEl.textContent = 'MESS / DORMITORY';
+    const dormLabelObj = new CSS2DObject(dormLabelEl);
+    dormLabelObj.position.set(DORM_BOUNDS.centerX, 3.6, DORM_BOUNDS.minZ + 1.0);
+    dormGroup.add(dormLabelObj);
+
+    group.add(dormGroup);
+
     group.userData = {
         pingBall,
         pondRipple,
         tvScreenMat,
+        dormLabelObj,
     };
 
     return group;
+}
+
+function buildBunkBed(frameMat, woodMat, mattressMat, pillowMat, blanketMat, isDouble = true) {
+    const bed = new THREE.Group();
+    const len = 3.2;
+    const wid = 1.55;
+    const height = isDouble ? 2.55 : 0.95;
+
+    // 4 steel corner posts.
+    for (const px of [-len / 2 + 0.06, len / 2 - 0.06]) {
+        for (const pz of [-wid / 2 + 0.06, wid / 2 - 0.06]) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, height, 0.1), frameMat);
+            post.position.set(px, height / 2, pz);
+            post.castShadow = true;
+            bed.add(post);
+        }
+    }
+
+    const levels = isDouble ? [0.46, 2.02] : [0.46];
+    for (const ly of levels) {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, wid), woodMat);
+        deck.position.set(0, ly, 0);
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        bed.add(deck);
+
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(len - 0.2, 0.16, wid - 0.16), mattressMat);
+        mattress.position.set(0, ly + 0.14, 0);
+        bed.add(mattress);
+
+        // Fluffy white pillow at East (+X) head side.
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, wid - 0.42), pillowMat);
+        pillow.position.set(len / 2 - 0.52, ly + 0.27, 0);
+        bed.add(pillow);
+
+        // Folded blanket covering West/middle portion.
+        const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.19, wid - 0.14), blanketMat);
+        blanket.position.set(-0.55, ly + 0.22, 0);
+        bed.add(blanket);
+    }
+
+    if (isDouble) {
+        // Upper safety guardrail & access ladder at foot (-X).
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(len - 0.8, 0.08, 0.06), frameMat);
+        rail.position.set(0.25, 2.48, wid / 2 - 0.06);
+        bed.add(rail);
+        const ladderRailA = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.06), frameMat);
+        ladderRailA.position.set(-len / 2 + 0.04, 1.25, -0.35);
+        bed.add(ladderRailA);
+        const ladderRailB = ladderRailA.clone();
+        ladderRailB.position.z = 0.35;
+        bed.add(ladderRailB);
+        for (let r = 0; r < 4; r++) {
+            const rung = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.72), frameMat);
+            rung.position.set(-len / 2 + 0.04, 0.65 + r * 0.42, 0);
+            bed.add(rung);
+        }
+    }
+
+    return bed;
 }
 
 function createGardenTree(x, z, scale = 1.0) {

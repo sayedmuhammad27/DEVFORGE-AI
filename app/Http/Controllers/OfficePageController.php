@@ -112,6 +112,12 @@ class OfficePageController extends Controller
                 'agents' => $agents->map(function (Agent $a) use ($todayCounts, $estimator, $avgMap, $runningRuns): array {
                     $payload = $a->toOfficePayload();
                     $payload['today_completed'] = (int) ($todayCounts[$a->id] ?? 0);
+                    $statusStr = $a->status instanceof AgentStatus ? $a->status->value : (string) $a->status;
+                    $idleMinutes = ($statusStr === 'IDLE' && $a->last_heartbeat_at)
+                        ? max(0, (int) $a->last_heartbeat_at->diffInMinutes(now()))
+                        : 0;
+                    $payload['idle_minutes'] = $idleMinutes;
+                    $payload['is_sleeping'] = $statusStr === 'OFFLINE' || ($statusStr === 'IDLE' && $idleMinutes >= 30);
                     $eta = $estimator->forAgent($a, $avgMap, $runningRuns->get($a->id));
                     $payload['eta_remaining_seconds'] = $eta['eta_remaining_seconds'];
                     $payload['estimated_total_seconds'] = $eta['estimated_total_seconds'];

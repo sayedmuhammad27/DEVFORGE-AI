@@ -9,7 +9,7 @@ import { buildSharedFacility, updateDesignBoardSketch } from './SharedFacility.j
 import { InteractionManager } from './InteractionManager.js';
 import { StatusAnimator } from './StatusAnimator.js';
 import { buildCorridorPath } from './Waypoints.js';
-import { DESIGN_BOARD_DOCK, GARDEN_CHAT_SPOTS, MEETING_CENTER as MC, SERVER_DOCKS as SD } from './SpatialLayout.js';
+import { DESIGN_BOARD_DOCK, DORM_BERTHS, GARDEN_CHAT_SPOTS, MEETING_CENTER as MC, SERVER_DOCKS as SD } from './SpatialLayout.js';
 
 const MEETING_CENTER = new THREE.Vector3(MC.x, 0, MC.z);
 const SERVER_DOCKS = SD.map((p) => new THREE.Vector3(p.x, 0, p.z));
@@ -144,6 +144,39 @@ export class OfficeScene {
             ticketMesh.visible = false;
             character.add(ticketMesh);
             character.userData.ticketMesh = ticketMesh;
+
+            // Attach toggleable physical props for realistic PS, Ping-Pong, and Billiard animations.
+            const controllerMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 0.14, 0.18),
+                new THREE.MeshStandardMaterial({ color: 0xf4f4f5, roughness: 0.35 })
+            );
+            controllerMesh.position.set(0, 0.82, 0.62);
+            controllerMesh.visible = false;
+            character.add(controllerMesh);
+            character.userData.controllerMesh = controllerMesh;
+
+            const paddleMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.16, 0.16, 0.04, 12),
+                new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 })
+            );
+            paddleMesh.rotation.z = Math.PI / 2;
+            paddleMesh.position.set(0.68, 1.0, 0.56);
+            paddleMesh.visible = false;
+            character.add(paddleMesh);
+            character.userData.paddleMesh = paddleMesh;
+
+            const cueMesh = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.022, 0.036, 1.85, 8),
+                new THREE.MeshStandardMaterial({ color: 0xd6b084, roughness: 0.42 })
+            );
+            cueMesh.rotation.x = Math.PI / 2;
+            cueMesh.position.set(0.42, 0.96, 1.05);
+            cueMesh.visible = false;
+            character.add(cueMesh);
+            character.userData.cueMesh = cueMesh;
+
+            const berthIdx = this.characters.size % DORM_BERTHS.length;
+            character.userData.dormBerth = DORM_BERTHS[berthIdx];
             character.userData.path = [];
             character.userData.finalTarget = {
                 x: ws.userData.homeWorldPos.x,
@@ -209,9 +242,19 @@ export class OfficeScene {
 
     snapAllCharacters() {
         for (const ch of this.characters.values()) {
-            ch.position.copy(ch.userData.targetPos);
-            ch.rotation.y = ch.userData.targetYaw;
-            ch.userData.finalTarget = { x: ch.userData.targetPos.x, z: ch.userData.targetPos.z, yaw: ch.userData.targetYaw };
+            ch.rotation.order = 'YXZ';
+            if (ch.userData.agent?.is_sleeping && ch.userData.dormBerth) {
+                const b = ch.userData.dormBerth;
+                ch.position.set(b.x, b.y, b.z);
+                ch.rotation.y = -Math.PI / 2;
+                ch.rotation.x = -Math.PI / 2;
+                ch.userData.finalTarget = { x: b.x, z: b.z, yaw: -Math.PI / 2 };
+            } else {
+                ch.position.copy(ch.userData.targetPos);
+                ch.rotation.y = ch.userData.targetYaw;
+                ch.rotation.x = 0;
+                ch.userData.finalTarget = { x: ch.userData.targetPos.x, z: ch.userData.targetPos.z, yaw: ch.userData.targetYaw };
+            }
             ch.userData.path = [];
         }
     }
@@ -255,6 +298,12 @@ export class OfficeScene {
                 nextZ = DESIGN_BOARD_POS.z;
                 nextYaw = Math.PI;
                 ch.userData.subLabel.textContent = 'Sketching';
+            } else if (agent.is_sleeping) {
+                const berth = ch.userData.dormBerth;
+                nextX = berth.x;
+                nextZ = berth.z;
+                nextYaw = Math.PI / 2;
+                ch.userData.subLabel.textContent = agent.status === 'OFFLINE' ? 'Sleeping (Offline)' : `Sleeping (Idle ${agent.idle_minutes}m)`;
             } else if (['WORKING', 'THINKING', 'REVIEWING'].includes(agent.status)) {
                 const etaPart = agent.is_over_avg ? `${agent.elapsed_seconds}s` : `~${agent.eta_label}`;
                 ch.userData.subLabel.textContent = `${agent.status_label || agent.status} · ${agent.progress_pct || 0}% · ETA ${etaPart}`;
@@ -422,6 +471,9 @@ export class OfficeScene {
         for (const ch of this.characters.values()) {
             ch.userData.labelObj.visible = visible;
             if (ch.userData.bubbleObj) ch.userData.bubbleObj.visible = visible;
+        }
+        if (this.envGroup?.userData?.dormLabelObj) {
+            this.envGroup.userData.dormLabelObj.visible = visible;
         }
         for (const fac of this.facilities.values()) {
             fac.userData.labelObj.visible = visible;

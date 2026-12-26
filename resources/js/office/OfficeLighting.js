@@ -21,11 +21,11 @@ export function setupOfficeLighting(scene, renderer = null) {
     key.shadow.mapSize.width = 2048;
     key.shadow.mapSize.height = 2048;
     key.shadow.camera.near = 2;
-    key.shadow.camera.far = 175;
-    key.shadow.camera.left = -50;
-    key.shadow.camera.right = 50;
-    key.shadow.camera.top = 50;
-    key.shadow.camera.bottom = -50;
+    key.shadow.camera.far = 195;
+    key.shadow.camera.left = -58;
+    key.shadow.camera.right = 58;
+    key.shadow.camera.top = 58;
+    key.shadow.camera.bottom = -58;
     key.shadow.bias = -0.00045;
     key.shadow.normalBias = 0.04;
     scene.add(key);
@@ -56,5 +56,10 @@ export function setupOfficeLighting(scene, renderer = null) {
     gameTvPool.position.set(-12.0, 1.8, 29.2);
     scene.add(gameTvPool);
 
-    return { hemi, key, coolRim, warmFill, loungePool, coffeePool, gardenPool, gameTvPool };
+    // Cozy warm night-lamp pool inside the East Wing Mess / Dormitory.
+    const dormPool = new THREE.PointLight(0xfdba74, 16, 28, 1.5);
+    dormPool.position.set(35.2, 4.4, 0.0);
+    scene.add(dormPool);
+
+    return { hemi, key, coolRim, warmFill, loungePool, coffeePool, gardenPool, gameTvPool, dormPool };
 }
