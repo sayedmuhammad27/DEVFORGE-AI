@@ -147,6 +147,35 @@ class CrmAndWebBrowserTest extends TestCase
         $this->assertStringContainsString('Fitur utama apa', $latest->body);
     }
 
+    public function test_question_never_creates_project_even_if_small_model_guesses_submit_intent(): void
+    {
+        $hallucinatedSubmit = json_encode([
+            'reply' => 'Baik, apakah Anda ingin fitur laporan PDF juga?',
+            'language' => 'id',
+            'intent' => 'submit_brief',
+            'requirements_update' => ['goal' => 'Aplikasi kasir sederhana'],
+            'ready_to_submit' => true,
+            'draft_brief' => 'Draft brief aplikasi kasir sederhana.',
+        ]);
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+            '*/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => $hallucinatedSubmit]]],
+                'usage' => ['prompt_tokens' => 20, 'completion_tokens' => 15],
+            ], 200),
+        ]);
+
+        $this->withHeaders(['X-Telegram-Bot-Api-Secret-Token' => 'hook-secret-crm'])
+            ->postJson(route('api.telegram.webhook'), [
+                'update_id' => 799,
+                'message' => ['chat' => ['id' => 8002354200], 'from' => ['id' => 8002354200, 'first_name' => 'Sayed'], 'text' => 'Kalau buat aplikasi kasir biasa kira-kira butuh fitur apa saja ya?'],
+            ])->assertOk();
+
+        $this->assertSame(0, Project::query()->count());
+        $this->assertSame('brief_ready', CrmConversation::query()->firstOrFail()->status);
+    }
+
     public function test_web_research_service_blocks_ssrf_and_model_gateway_runs_search_tool_loop(): void
     {
         $web = app(WebResearchService::class);

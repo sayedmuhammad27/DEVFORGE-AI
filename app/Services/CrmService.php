@@ -195,7 +195,10 @@ class CrmService
         }
 
         // 4. Route confirmed brief STRICTLY to CEO (never directly to specialist agents!).
-        if ($parsed['intent'] === 'submit_brief' && $director && ! $conv->project_id) {
+        // Deterministic guard: never let a small local model turn a question or unconfirmed message into a project.
+        $hasExplicitSubmitIntent = ! str_contains($trimmed, '?')
+            && (bool) preg_match('/\b(kirim(kan)?|submit|mulai|kerjakan|gas|lanjutkan|setuju kirim|send to ceo|start (the )?project|go ahead|proceed)\b/i', $trimmed);
+        if ($parsed['intent'] === 'submit_brief' && $hasExplicitSubmitIntent && $director && ! $conv->project_id) {
             $submitted = $this->submitConversationBriefToCeo($conv, $director, $chatId, $lang);
             if ($submitted['ok']) {
                 $linkedProject = $submitted['project'];
@@ -203,6 +206,8 @@ class CrmService
             } else {
                 $reply .= "\n\n".$submitted['message'];
             }
+        } elseif ($parsed['intent'] === 'submit_brief' && ! $hasExplicitSubmitIntent && ! $conv->project_id) {
+            $conv->forceFill(['status' => 'brief_ready'])->save();
         }
 
         // 5. Relay revision request strictly through CEO -> PM.
