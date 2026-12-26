@@ -196,9 +196,17 @@ class CrmService
 
         // 4. Route confirmed brief STRICTLY to CEO (never directly to specialist agents!).
         // Deterministic guard: never let a small local model turn a question or unconfirmed message into a project.
-        $hasExplicitSubmitIntent = ! str_contains($trimmed, '?')
-            && (bool) preg_match('/\b(kirim(kan)?|submit|mulai|kerjakan|gas|lanjutkan|setuju kirim|send to ceo|start (the )?project|go ahead|proceed)\b/i', $trimmed);
-        if ($parsed['intent'] === 'submit_brief' && $hasExplicitSubmitIntent && $director && ! $conv->project_id) {
+        $isQuestion = str_contains($trimmed, '?');
+        $hasExplicitSubmitIntent = ! $isQuestion
+            && (bool) preg_match('/\b(kirim(kan)?|submit|mulai|kerjakan|kerjain|gas|lanjutkan|setuju kirim|buat(kan|in)?|bikin(in)?|send to ceo|start (the )?project|go ahead|proceed|build (me|a|an|this)|make (me|a|an|this)|create (me|a|an|this))\b/i', $trimmed);
+        $clearlyRequestsAppBuild = ! $isQuestion
+            && mb_strlen($trimmed) >= 45
+            && (bool) preg_match('/\b(buatin|bikinin|buatkan|langsung buat|langsung bikin|tolong buat|tolong bikin|make me|build me)\b/i', $trimmed)
+            && (bool) preg_match('/\b(web|website|aplikasi|app|sistem|toko|kasir|pos|portal|dashboard|booking|inventori|inventory|landing|keuangan)\b/i', $trimmed);
+
+        $shouldSubmit = ($parsed['intent'] === 'submit_brief' && $hasExplicitSubmitIntent) || $clearlyRequestsAppBuild;
+
+        if ($shouldSubmit && $director && ! $conv->project_id) {
             $submitted = $this->submitConversationBriefToCeo($conv, $director, $chatId, $lang);
             if ($submitted['ok']) {
                 $linkedProject = $submitted['project'];
@@ -381,9 +389,10 @@ class CrmService
             'Already Collected Requirements (DO NOT re-ask these!): '.$reqsJson,
             "Recent Conversation History:\n".implode("\n", $historyLines),
             "Latest Customer Message:\n{$latestText}",
+            'NON-CODER COMMUNICATION RULES: Assume the customer may NOT know programming terms (avoid PHP, Laravel, ERD, API, Git jargon unless they ask). Talk naturally like a helpful studio admin in everyday language. If they describe a website/app AND want it built right away (even in 1 message, e.g. "buatin web kasir kopi yang ada laporan harian"), set intent="submit_brief", summarize it cleanly in draft_brief, and warmly tell them the team is starting! If the idea is still vague or is a question, ask AT MOST 1 simple question and keep intent="gather_requirements" or "chat".',
             'RESPONSE CONTRACT: Reply strictly with a valid JSON object (no markdown fences, no extra commentary) using this schema:',
             '{"reply":"natural warm human response matching customer language, AT MOST 1 clarifying question if needed, no robotic filler, no invented numbers/dates","language":"id|en","intent":"chat|status_inquiry|gather_requirements|confirm_brief|submit_brief|revision_request|approval_inquiry|meeting_request","requirements_update":{"project_name":"","goal":"","features":"","target_users":"","budget":"","priority":"","deadline":"","constraints":""},"ready_to_submit":false,"draft_brief":"","last_question_key":"","meeting_topic":""}',
-            'Use intent="submit_brief" ONLY when the customer clearly asks to send/submit/start the project brief AND at least goal/features are already clear.',
+            'Use intent="submit_brief" ONLY when the customer clearly wants you to build/start/submit the project AND describes at least the main goal or features (never for questions).',
         ]);
     }
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\CrmController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\EmployeeController;
+use App\Http\Controllers\LiveWorkController;
 use App\Http\Controllers\ModelRegistryController;
 use App\Http\Controllers\OfficePageController;
 use App\Http\Controllers\OfficeStateController;
@@ -53,6 +54,7 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
 
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/{agent:slug}', [EmployeeController::class, 'show'])->name('employees.show');
+    Route::get('/api/employees/{agent:slug}/live', [LiveWorkController::class, 'employeeLive'])->name('api.employees.live');
     Route::patch('/employees/{agent:slug}/status', [EmployeeController::class, 'updateStatus'])->name('employees.status');
     Route::patch('/employees/{agent:slug}/model', [EmployeeController::class, 'assignModel'])->name('employees.model');
 
@@ -61,6 +63,12 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
     Route::get('/projects', [ProjectController::class, 'index'])->name('projects.index');
     Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
     Route::get('/projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
+    Route::get('/projects/{project}/preview', [LiveWorkController::class, 'projectPreview'])->name('projects.preview');
+    Route::get('/projects/{project}/download-zip', [LiveWorkController::class, 'downloadZip'])->name('projects.download-zip');
+    Route::post('/projects/{project}/github-push', [LiveWorkController::class, 'pushToGitHub'])->name('projects.github-push');
+    Route::get('/api/projects/{project}/files', [LiveWorkController::class, 'projectFiles'])->name('api.projects.files');
+    Route::get('/api/projects/{project}/files/content', [LiveWorkController::class, 'projectFileContent'])->name('api.projects.files.content');
+    Route::get('/api/artifacts/{artifact}/content', [LiveWorkController::class, 'artifactContent'])->name('api.artifacts.content');
     Route::post('/projects/{project}/evaluate-ceo', [ProjectController::class, 'evaluateCeo'])->name('projects.evaluate-ceo');
     Route::post('/projects/{project}/generate-plan', [ProjectController::class, 'generatePlan'])->name('projects.generate-plan');
     Route::post('/projects/{project}/design-system', [ProjectController::class, 'generateDesignSystem'])->name('projects.design-system');
@@ -79,6 +87,7 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
     Route::post('/communication/meetings/end', [CommunicationController::class, 'endMeeting'])->name('meetings.end');
 
     Route::get('/workspaces', [WorkspaceController::class, 'index'])->name('workspaces.index');
+    Route::get('/api/workspaces/{workspace}/file', [LiveWorkController::class, 'workspaceFileContent'])->name('api.workspaces.file');
 
     Route::get('/design-board', [QualitySecurityController::class, 'designBoard'])->name('design-board.index');
     Route::post('/design-board/search', [QualitySecurityController::class, 'searchDesignSkill'])->name('design-board.search');

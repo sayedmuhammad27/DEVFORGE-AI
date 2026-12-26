@@ -602,6 +602,17 @@ class AutonomousWorkflowService
         if ($artifactContext !== []) {
             $promptParts[] = "Previous department summaries:\n".implode("\n", $artifactContext);
         }
+        if ($agent->slug === 'database-engineer') {
+            $promptParts[] = "CODE DELIVERABLE REQUIREMENT: Include a REAL runnable SQL schema inside a fenced block labeled exactly:\n```sql:database/schema.sql\n-- Complete CREATE TABLE, PK/FK, indexes, seed rows\n```\nPlus a brief Indonesian/English explanation of the tables.";
+        } elseif ($agent->slug === 'backend-developer') {
+            $promptParts[] = "CODE DELIVERABLE REQUIREMENT: Include REAL Laravel/PHP code inside fenced blocks labeled with exact paths, e.g.:\n```php:routes/web.php\n...\n```\n```php:app/Http/Controllers/AppController.php\n...\n```\nWrite clean, working code matching the project brief and DB schema (no placeholders).";
+        } elseif ($agent->slug === 'frontend-developer') {
+            $sketch = DesignSketch::query()->where('project_id', $project->id)->latest()->first();
+            $palNote = $sketch && is_array(data_get($sketch->canvas_data, 'palette'))
+                ? 'Use UI/UX Design Board palette tokens: '.json_encode(data_get($sketch->canvas_data, 'palette')).'. '
+                : '';
+            $promptParts[] = $palNote."RUNNABLE WEB APP REQUIREMENT: Build a REAL, complete, interactive, responsive web application that opens directly in a browser with zero build step and zero broken external CDN links. Output three fenced code blocks labeled EXACTLY:\n```html:index.html\n<!DOCTYPE html> ... linking ./styles.css and ./app.js ...\n```\n```css:styles.css\n/* Complete modern responsive styling */\n```\n```js:app.js\n// Real working interactions, form validation, calculations, and localStorage persistence\n```\nEvery feature requested in the brief must actually work in the browser.";
+        }
         if ($isReviewerRole) {
             $promptParts[] = 'If you detect a CRITICAL defect or security vulnerability that MUST block release, include a dedicated line starting with `[CRITICAL_BLOCKER]: ` explaining the exact defect.';
         }
@@ -721,6 +732,41 @@ class AutonomousWorkflowService
             $this->activity->sendToServerRoom($agent, "Menyimpan {$task->code} ke Ruang Server", $project, 60);
         }
 
+        // Write real generated source files into agent-workspaces/_projects/<slug>/ and sync Git/GitHub.
+        $codeNote = '';
+        if (in_array($agent->slug, ['database-engineer', 'backend-developer', 'frontend-developer'], true) && ! $isQuestionOnly) {
+            $codeSvc = app(ProjectCodeService::class);
+            $fallbackFile = $agent->slug === 'frontend-developer' ? 'index.html' : ($agent->slug === 'database-engineer' ? 'database/schema.sql' : null);
+            $writtenFiles = $codeSvc->extractAndWriteFiles($project, $content, $fallbackFile);
+            if ($writtenFiles !== []) {
+                $this->orchestrator->logEvent(
+                    $project,
+                    $task->phase,
+                    'code.files_written',
+                    'info',
+                    "{$agent->name} wrote ".count($writtenFiles).' code file(s): '.implode(', ', $writtenFiles),
+                    $agent,
+                    null,
+                    $task,
+                    ['files' => $writtenFiles],
+                );
+                $codeNote = ($isId ? "\nFile kode ditulis: " : "\nCode files written: ").implode(', ', $writtenFiles);
+                if ($codeSvc->entryHtmlPath($project) !== null) {
+                    $previewUrl = url("/projects/{$project->id}/preview");
+                    $codeNote .= ($isId ? "\nLive Preview: " : "\nLive Preview: ").$previewUrl;
+                }
+            }
+        }
+
+        $repoNote = '';
+        if (! app()->runningUnitTests() && in_array($agent->slug, ['database-engineer', 'backend-developer', 'frontend-developer', 'devops-engineer'], true) && ! $isQuestionOnly) {
+            $ghCfg = app(GitHubService::class)->config();
+            if ($ghCfg['auto_push'] || ! $ghCfg['configured']) {
+                $sync = app(GitHubService::class)->syncAndPush($project, $project->creator, "feat({$project->code}): {$agent->name} completed {$task->code}");
+                $repoNote = "\n".$sync['message'];
+            }
+        }
+
         // Check for critical blocker reported honestly by QA/Security/Reviewer.
         $blocker = $this->extractCriticalBlocker($content);
         if ($blocker !== null) {
@@ -772,6 +818,25 @@ class AutonomousWorkflowService
         $task->forceFill(['status' => 'completed', 'completed_at' => now()])->save();
 
         $nextTask = $this->findNextReadyTask($project);
+        if ($nextTask && $nextTask->assignedAgent && $nextTask->assignedAgent->id !== $agent->id) {
+            $this->orchestrator->sendMessage(
+                senderType: 'agent',
+                senderUser: null,
+                senderAgent: $agent,
+                recipientType: 'agent',
+                recipientAgent: $nextTask->assignedAgent,
+                eventType: 'task_handoff',
+                payload: [
+                    'from_task' => $task->code,
+                    'to_task' => $nextTask->code,
+                    'summary' => mb_substr($cleanBody !== '' ? $cleanBody : $content, 0, 260),
+                ],
+                project: $project,
+                task: $nextTask,
+                priority: $project->priority,
+            );
+        }
+
         $nextLine = $nextTask
             ? ($isId
                 ? "Berikutnya: {$nextTask->assignedAgent?->name} ({$nextTask->code})."
@@ -781,8 +846,10 @@ class AutonomousWorkflowService
         $msg = ($isId
             ? "Selesai: {$agent->name} ({$res['model']}) menuntaskan {$task->code}.\n\n"
             : "Completed: {$agent->name} ({$res['model']}) finished {$task->code}.\n\n")
-            .mb_substr($content, 0, 750)
+            .mb_substr($content, 0, 680)
             .$sketchNote
+            .$codeNote
+            .$repoNote
             ."\n\n{$nextLine}";
 
         $this->notify($chatId, $msg);

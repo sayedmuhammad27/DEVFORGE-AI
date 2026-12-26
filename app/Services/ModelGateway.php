@@ -101,7 +101,19 @@ class ModelGateway
                 $web = app(WebResearchService::class);
 
                 for ($hop = 0; $hop < 3; $hop++) {
-                    $step = $this->dispatchToProvider($config, (string) $agent->system_prompt, $workingPrompt, $context, $attemptTimeout);
+                    $lastFlush = 0.0;
+                    $onChunk = static function (string $partial) use ($run, &$lastFlush): void {
+                        $now = microtime(true);
+                        if ($now - $lastFlush < 0.65) {
+                            return;
+                        }
+                        $lastFlush = $now;
+                        $run->forceFill([
+                            'output_summary' => mb_substr($partial, 0, 120000),
+                        ])->save();
+                    };
+
+                    $step = $this->dispatchToProvider($config, (string) $agent->system_prompt, $workingPrompt, $context, $attemptTimeout, $onChunk);
                     $totalPromptTokens += $step['prompt_tokens'];
                     $totalCompletionTokens += $step['completion_tokens'];
                     $result = $step;
@@ -267,7 +279,7 @@ class ModelGateway
     }
 
     /** @return array{content:string, prompt_tokens:int, completion_tokens:int} */
-    private function dispatchToProvider(ModelConfig $config, string $systemPrompt, string $userPrompt, array $context, int $timeoutSeconds = 25): array
+    private function dispatchToProvider(ModelConfig $config, string $systemPrompt, string $userPrompt, array $context, int $timeoutSeconds = 25, ?callable $onChunk = null): array
     {
         $provider = $config->provider;
         $baseUrl = rtrim($config->endpoint_override ?: ($provider->base_url ?? ''), '/');
@@ -323,7 +335,8 @@ class ModelGateway
             ]);
         }
 
-        $response = $request->post($baseUrl.'/chat/completions', [
+        $useStream = $provider->is_local && $onChunk !== null && ! app()->runningUnitTests();
+        $payload = [
             'model' => $config->model_name,
             'temperature' => (float) ($config->temperature ?? 0.2),
             'max_tokens' => $config->max_tokens,
@@ -331,7 +344,83 @@ class ModelGateway
                 ['role' => 'system', 'content' => $systemPrompt],
                 ['role' => 'user', 'content' => $this->formatPrompt($userPrompt, $context)],
             ],
-        ]);
+        ];
+
+        if ($useStream) {
+            $payload['stream'] = true;
+            $payload['stream_options'] = ['include_usage' => true];
+            $streamRes = $request->withOptions(['stream' => true])->post($baseUrl.'/chat/completions', $payload);
+            if ($streamRes->failed()) {
+                throw new RuntimeException('HTTP '.$streamRes->status().': '.mb_substr($streamRes->body(), 0, 300));
+            }
+
+            $contentType = strtolower($streamRes->header('Content-Type'));
+            if (! str_contains($contentType, 'event-stream')) {
+                return $this->parseOpenAi($streamRes);
+            }
+
+            $body = $streamRes->toPsrResponse()->getBody();
+            $buffer = '';
+            $content = '';
+            $reasoning = '';
+            $promptTokens = 0;
+            $completionTokens = 0;
+
+            while (! $body->eof()) {
+                $chunk = $body->read(2048);
+                if ($chunk === '') {
+                    continue;
+                }
+                $buffer .= $chunk;
+                while (($pos = strpos($buffer, "\n")) !== false) {
+                    $line = trim(substr($buffer, 0, $pos));
+                    $buffer = substr($buffer, $pos + 1);
+                    if (! str_starts_with($line, 'data:')) {
+                        continue;
+                    }
+                    $rawJson = trim(substr($line, 5));
+                    if ($rawJson === '' || $rawJson === '[DONE]') {
+                        continue;
+                    }
+                    $decoded = json_decode($rawJson, true);
+                    if (! is_array($decoded)) {
+                        continue;
+                    }
+                    $delta = (string) data_get($decoded, 'choices.0.delta.content', '');
+                    $deltaReason = (string) data_get($decoded, 'choices.0.delta.reasoning', '');
+                    if ($delta !== '') {
+                        $content .= $delta;
+                        $onChunk($content);
+                    } elseif ($deltaReason !== '') {
+                        $reasoning .= $deltaReason;
+                        if ($content === '') {
+                            $onChunk("[Thinking...]\n".$reasoning);
+                        }
+                    }
+                    if (isset($decoded['usage']['prompt_tokens'])) {
+                        $promptTokens = (int) $decoded['usage']['prompt_tokens'];
+                    }
+                    if (isset($decoded['usage']['completion_tokens'])) {
+                        $completionTokens = (int) $decoded['usage']['completion_tokens'];
+                    }
+                }
+            }
+
+            if ($content === '' && $reasoning !== '') {
+                $content = "[Incomplete output: model stopped inside reasoning phase. Increase max_tokens or retry.]\n\n".$reasoning;
+            }
+            if ($content !== '') {
+                $onChunk($content);
+            }
+
+            return [
+                'content' => $content,
+                'prompt_tokens' => $promptTokens,
+                'completion_tokens' => $completionTokens,
+            ];
+        }
+
+        $response = $request->post($baseUrl.'/chat/completions', $payload);
 
         return $this->parseOpenAi($response);
     }

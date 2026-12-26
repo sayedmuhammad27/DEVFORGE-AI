@@ -60,6 +60,7 @@ class ProjectController extends Controller
             'tasks.assignedAgent',
             'tasks.dependencies',
             'artifacts.agent',
+            'designSketches',
             'approvals.requestedByAgent',
             'approvals.decidedByUser',
             'events.agent',
@@ -70,8 +71,13 @@ class ProjectController extends Controller
 
         $phases = ProjectPhase::cases();
         $agents = Agent::query()->orderBy('sort_order')->get();
+        $codeSvc = app(\App\Services\ProjectCodeService::class);
+        $projectFiles = $codeSvc->listFiles($project);
+        $hasPreview = $codeSvc->entryHtmlPath($project) !== null;
+        $githubCfg = app(\App\Services\GitHubService::class)->config();
+        $latestSketch = $project->designSketches->first();
 
-        return view('projects.show', compact('project', 'phases', 'agents'));
+        return view('projects.show', compact('project', 'phases', 'agents', 'projectFiles', 'hasPreview', 'githubCfg', 'latestSketch'));
     }
 
     public function evaluateCeo(Project $project, ModelGateway $gateway, OrchestratorService $orchestrator): RedirectResponse

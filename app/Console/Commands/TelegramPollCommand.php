@@ -2,18 +2,21 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Approval;
 use App\Models\CompanySetting;
+use App\Models\Project;
+use App\Services\AutonomousWorkflowService;
 use App\Services\TelegramService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Http;
 
 class TelegramPollCommand extends Command
 {
-    protected $signature = 'telegram:poll {--once : Process one batch and exit}';
+    protected $signature = 'telegram:poll {--once : Process one batch and exit} {--no-auto : Disable automatic project stepping between polls}';
 
-    protected $description = 'Poll Telegram Bot API getUpdates locally without requiring public HTTPS webhooks';
+    protected $description = 'Poll Telegram Bot API getUpdates locally and automatically advance active full-auto projects';
 
-    public function handle(TelegramService $telegram): int
+    public function handle(TelegramService $telegram, AutonomousWorkflowService $workflow): int
     {
         $token = CompanySetting::getSecret('telegram_bot_token');
         if (! $token) {
@@ -23,12 +26,14 @@ class TelegramPollCommand extends Command
         }
 
         $offset = 0;
-        $this->info('Polling Telegram updates... Press Ctrl+C to stop.');
+        $lastTickAt = 0;
+        $backoff = [];
+        $this->info('Polling Telegram updates (full-auto stepping enabled)... Press Ctrl+C to stop.');
 
         do {
-            $response = Http::timeout(35)->get("https://api.telegram.org/bot{$token}/getUpdates", [
+            $response = Http::timeout(15)->get("https://api.telegram.org/bot{$token}/getUpdates", [
                 'offset' => $offset,
-                'timeout' => $this->option('once') ? 1 : 25,
+                'timeout' => $this->option('once') ? 1 : 4,
             ]);
 
             if ($response->failed()) {
@@ -45,6 +50,33 @@ class TelegramPollCommand extends Command
                 $offset = max($offset, $updateId + 1);
                 $result = $telegram->handleIncomingUpdate($update, true);
                 $this->line("[{$updateId}] {$result['status']}");
+            }
+
+            if (! $this->option('no-auto') && ! $this->option('once') && (time() - $lastTickAt) >= 4) {
+                $lastTickAt = time();
+                $hasPendingApproval = Approval::query()
+                    ->where('status', 'pending')
+                    ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+                    ->exists();
+
+                if (! $hasPendingApproval) {
+                    $project = Project::query()
+                        ->where('auto_mode', true)
+                        ->where('awaiting_director_input', false)
+                        ->whereNotIn('status', ['delivered', 'archived', 'blocked'])
+                        ->latest('updated_at')
+                        ->get()
+                        ->first(fn (Project $p): bool => ($backoff[$p->id] ?? 0) <= time());
+
+                    if ($project) {
+                        $this->line("[auto] Advancing {$project->code}...");
+                        $step = $workflow->advanceProject($project, $project->telegram_chat_id, 1, 'id');
+                        $this->line("[auto] {$project->code} => {$step['status']}");
+                        if (! $step['ok'] || in_array($step['status'], ['error', 'waiting', 'idle', 'blocked'], true)) {
+                            $backoff[$project->id] = time() + 60;
+                        }
+                    }
+                }
             }
         } while (! $this->option('once'));
 

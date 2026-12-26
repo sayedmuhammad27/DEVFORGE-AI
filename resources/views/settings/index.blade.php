@@ -78,6 +78,38 @@
                     </label>
                 </div>
 
+                <div class="space-y-3 border-t border-[#272A34] pt-4">
+                    <h3 class="text-xs font-bold uppercase tracking-wide text-[#FB923C]">GitHub Auto-Push Integration (Encrypted Write-Only)</h3>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label for="github_owner" class="block text-xs font-medium text-[#F4F4F5]">GitHub Username / Org</label>
+                            <input id="github_owner" name="github_owner" type="text" value="{{ old('github_owner', $map->get('github_owner')?->value ?? '') }}" placeholder="your-github-username" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
+                        </div>
+                        <div>
+                            <label for="github_visibility" class="block text-xs font-medium text-[#F4F4F5]">Default Repo Visibility</label>
+                            <select id="github_visibility" name="github_visibility" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs text-[#F4F4F5]">
+                                <option value="private" @selected(($map->get('github_visibility')?->value ?? 'private') === 'private')>private</option>
+                                <option value="public" @selected(($map->get('github_visibility')?->value ?? 'private') === 'public')>public (allows free GitHub Pages)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="github_token" class="flex items-center justify-between text-xs font-medium text-[#F4F4F5]">
+                            <span>GitHub Personal Access Token (scope: repo)</span>
+                            <span class="font-mono text-[11px] text-[#A1A1AA]">{{ $githubTokenSet ? 'Configured' : 'Not configured' }}</span>
+                        </label>
+                        <input id="github_token" name="github_token" type="password" autocomplete="new-password" placeholder="ghp_... (leave blank to keep existing token)" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
+                    </div>
+                    <label for="github_auto_push" class="flex min-h-[34px] items-center gap-2 text-xs text-[#F4F4F5]">
+                        <input id="github_auto_push" name="github_auto_push" type="checkbox" value="1" @checked(($map->get('github_auto_push')?->value ?? '1') === '1') class="h-4 w-4 accent-[#FB923C]">
+                        <span>Auto-commit and push generated apps to GitHub after coding tasks finish</span>
+                    </label>
+                    <label for="github_enable_pages" class="flex min-h-[34px] items-center gap-2 text-xs text-[#F4F4F5]">
+                        <input id="github_enable_pages" name="github_enable_pages" type="checkbox" value="1" @checked(($map->get('github_enable_pages')?->value ?? '0') === '1') class="h-4 w-4 accent-[#FB923C]">
+                        <span>Auto-enable GitHub Pages for public repos with index.html (live online URL)</span>
+                    </label>
+                </div>
+
                 <div class="space-y-2 border-t border-[#272A34] pt-4">
                     <h3 class="text-xs font-bold uppercase tracking-wide text-[#CBD5E1]">Local FigCraft &amp; Agent Web Browser</h3>
                     <label for="figcraft_cli_path" class="block text-xs font-medium text-[#F4F4F5]">FigCraft CLI Path (local .figcraft &amp; PNG generation)</label>

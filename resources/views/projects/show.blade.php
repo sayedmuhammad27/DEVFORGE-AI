@@ -116,21 +116,106 @@
             </x-panel>
 
             <x-panel class="p-5">
+                @php $repo = $project->repositories->first(); @endphp
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-sm font-bold text-[#F4F4F5]">Live App Preview &amp; GitHub Repository</h2>
+                        <p class="mt-0.5 text-xs text-[#A1A1AA]">Real generated code committed to Git and ready to preview or push straight to GitHub.</p>
+                    </div>
+                    <x-status-badge :variant="$repo?->status === 'pushed' ? 'working' : ($repo?->status === 'push_failed' ? 'error' : 'thinking')">
+                        {{ $repo?->status === 'pushed' ? 'GitHub Pushed' : ($repo?->status === 'push_failed' ? 'Push Failed' : ($githubCfg['configured'] ? 'Ready to Push' : 'Local Git Only')) }}
+                    </x-status-badge>
+                </div>
+
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                    @if ($hasPreview)
+                        <a href="{{ route('projects.preview', $project) }}" class="inline-flex min-h-[38px] items-center rounded-lg bg-[#FB923C] px-3.5 text-xs font-semibold text-[#09090B] hover:bg-[#F97316]">Open Live Preview</a>
+                    @endif
+                    <a href="{{ route('projects.download-zip', $project) }}" class="inline-flex min-h-[38px] items-center rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]">Download ZIP</a>
+                    <form method="POST" action="{{ route('projects.github-push', $project) }}">
+                        @csrf
+                        <x-button type="submit" variant="secondary" size="sm">{{ $githubCfg['configured'] ? 'Push to GitHub Now' : 'Commit Local Git' }}</x-button>
+                    </form>
+                    @if ($repo?->remote_url)
+                        <a href="{{ $repo->remote_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[38px] items-center rounded-lg border border-[#343846] bg-[#121318] px-3 text-xs font-semibold text-[#93C5FD] hover:underline">Open GitHub Repo</a>
+                    @endif
+                    @if ($project->target_url)
+                        <a href="{{ $project->target_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[38px] items-center rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B] hover:bg-[#E4E4E7]">Open Online URL</a>
+                    @endif
+                </div>
+
+                <div class="mt-3 space-y-1 rounded-lg border border-[#272A34] bg-[#0D0E12] p-3 text-xs text-[#A1A1AA]">
+                    <p>Local repo: <span class="font-mono text-[#CBD5E1]">{{ $repo?->local_path ?? 'Not committed yet' }}</span></p>
+                    <p>Latest commit: <span class="font-mono text-[#CBD5E1]">{{ $repo?->last_commit_sha ? mb_substr($repo->last_commit_sha, 0, 10) : 'None yet' }}</span></p>
+                    @if (! $githubCfg['configured'])
+                        <p class="text-[#FBBF24]">GitHub Token &amp; Owner belum diisi. Buka <a href="{{ route('settings.index') }}" class="underline hover:text-white">Settings</a> untuk mengaktifkan push otomatis ke GitHub &amp; GitHub Pages.</p>
+                    @endif
+                </div>
+
+                <div class="mt-4">
+                    <h3 class="text-xs font-semibold text-[#F4F4F5]">Generated Source Files ({{ count($projectFiles) }})</h3>
+                    @if ($projectFiles === [])
+                        <p class="mt-1.5 text-xs text-[#A1A1AA]">No source files generated yet. Run the Database/Backend/Frontend agents to produce runnable code here.</p>
+                    @else
+                        <div class="mt-2 flex flex-wrap gap-1.5">
+                            @foreach ($projectFiles as $pf)
+                                <button type="button" data-project-file="{{ $pf['path'] }}" class="min-h-[32px] rounded-md border border-[#343846] bg-[#181A22] px-2.5 font-mono text-[11px] text-[#F4F4F5] hover:border-[#FB923C]">
+                                    {{ $pf['path'] }} <span class="text-[#A1A1AA]">({{ number_format($pf['size_bytes']) }} B)</span>
+                                </button>
+                            @endforeach
+                        </div>
+                        <pre id="project-code-viewer" class="mt-3 hidden max-h-[420px] overflow-auto rounded-lg border border-[#272A34] bg-[#09090B] p-3.5 font-mono text-[11px] leading-relaxed text-[#E4E4E7] whitespace-pre-wrap"></pre>
+                    @endif
+                </div>
+            </x-panel>
+
+            @if ($latestSketch)
+                <x-panel class="p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-sm font-bold text-[#F4F4F5]">Latest UI/UX Design ({{ $latestSketch->title }} v{{ $latestSketch->version }})</h2>
+                        <a href="{{ route('design-board.index') }}" class="text-xs font-medium text-[#FB923C] hover:underline">Review / Give Feedback</a>
+                    </div>
+                    <div class="mt-3 overflow-hidden rounded-lg border border-[#272A34] bg-[#09090B]">
+                        @if (data_get($latestSketch->canvas_data, 'figcraft_png'))
+                            <img src="{{ route('design-board.sketches.png', $latestSketch) }}" alt="FigCraft design for {{ $latestSketch->title }}" class="h-auto w-full">
+                        @else
+                            @php
+                                $sc = $latestSketch->canvas_data ?? [];
+                                $sw = (int) data_get($sc, 'canvas.w', 640);
+                                $sh = (int) data_get($sc, 'canvas.h', 360);
+                            @endphp
+                            <svg viewBox="0 0 {{ $sw }} {{ $sh }}" width="{{ $sw }}" height="{{ $sh }}" class="h-auto w-full" role="img" aria-label="Wireframe {{ $latestSketch->title }}">
+                                <rect x="0" y="0" width="{{ $sw }}" height="{{ $sh }}" fill="{{ data_get($sc, 'palette.bg', '#0B0C10') }}"/>
+                                @foreach ((array) data_get($sc, 'blocks', []) as $b)
+                                    <rect x="{{ (int) ($b['x'] ?? 0) }}" y="{{ (int) ($b['y'] ?? 0) }}" width="{{ (int) ($b['w'] ?? 100) }}" height="{{ (int) ($b['h'] ?? 40) }}" rx="8" fill="{{ ($b['tone'] ?? '') === 'accent' ? '#1E1B2E' : '#161922' }}" stroke="{{ ($b['tone'] ?? '') === 'accent' ? '#FB923C' : '#343846' }}" stroke-width="1.5"/>
+                                    <text x="{{ (int) ($b['x'] ?? 0) + 12 }}" y="{{ (int) ($b['y'] ?? 0) + 24 }}" fill="#F4F4F5" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">{{ $b['label'] ?? '' }}</text>
+                                @endforeach
+                            </svg>
+                        @endif
+                    </div>
+                </x-panel>
+            @endif
+
+            <x-panel class="p-5">
                 <h2 class="text-sm font-semibold text-[#F4F4F5]">Artifacts ({{ $project->artifacts->count() }})</h2>
                 @if ($project->artifacts->isEmpty())
                     <p class="mt-2 text-xs text-[#A1A1AA]">No artifacts submitted yet.</p>
                 @else
                     <ul class="mt-3 space-y-2 text-xs">
                         @foreach ($project->artifacts as $artifact)
-                            <li class="flex flex-col justify-between gap-1 rounded-lg border border-[#272A34] bg-[#181A22] p-3 sm:flex-row sm:items-center">
+                            <li class="flex flex-col justify-between gap-2 rounded-lg border border-[#272A34] bg-[#181A22] p-3 sm:flex-row sm:items-center">
                                 <div class="min-w-0">
                                     <p class="font-semibold text-[#F4F4F5]">{{ $artifact->title }} (v{{ $artifact->version }})</p>
                                     <p class="truncate font-mono text-[11px] text-[#A1A1AA]">{{ $artifact->file_path }}</p>
                                 </div>
-                                <x-status-badge variant="accent">{{ $artifact->type }}</x-status-badge>
+                                <div class="flex shrink-0 items-center gap-2">
+                                    <button type="button" data-artifact-id="{{ $artifact->id }}" class="min-h-[30px] rounded-md border border-[#343846] bg-[#121318] px-2.5 text-[11px] font-semibold text-[#F4F4F5] hover:border-[#FB923C]">View</button>
+                                    <x-status-badge variant="accent">{{ $artifact->type }}</x-status-badge>
+                                </div>
                             </li>
                         @endforeach
                     </ul>
+                    <pre id="project-artifact-viewer" class="mt-3 hidden max-h-[420px] overflow-auto rounded-lg border border-[#272A34] bg-[#09090B] p-3.5 font-mono text-[11px] leading-relaxed text-[#E4E4E7] whitespace-pre-wrap"></pre>
                 @endif
             </x-panel>
         </div>
@@ -185,6 +270,37 @@
         </div>
     </div>
 
+        @push('scripts')
+        <script>
+            (function () {
+                const codeViewer = document.getElementById('project-code-viewer');
+                document.querySelectorAll('[data-project-file]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        if (!codeViewer) return;
+                        const path = btn.dataset.projectFile;
+                        codeViewer.classList.remove('hidden');
+                        codeViewer.textContent = `Loading ${path}...`;
+                        const res = await fetch(`{{ route('api.projects.files.content', $project) }}?path=${encodeURIComponent(path)}`, { headers: { Accept: 'application/json' } });
+                        const data = await res.json();
+                        codeViewer.textContent = data.ok ? `// FILE: ${data.path}\n\n${data.content}` : (data.error || 'Error loading file');
+                    });
+                });
+
+                const artViewer = document.getElementById('project-artifact-viewer');
+                document.querySelectorAll('[data-artifact-id]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        if (!artViewer) return;
+                        artViewer.classList.remove('hidden');
+                        artViewer.textContent = 'Loading artifact...';
+                        const res = await fetch(`/api/artifacts/${btn.dataset.artifactId}/content`, { headers: { Accept: 'application/json' } });
+                        const data = await res.json();
+                        artViewer.textContent = data.ok ? `# ${data.title} (${data.file_path})\n\n${data.content}` : (data.error || 'Error loading artifact');
+                    });
+                });
+            })();
+        </script>
+        @endpush
+
     @if ($canAutoTick)
         @push('scripts')
         <script>
@@ -218,7 +334,7 @@
                         if (statusEl) statusEl.textContent = `Completed step (${data.task_code || data.status}). Refreshing...`;
                         setTimeout(() => window.location.reload(), 900);
                     } catch {
-                        if (statusEl) statusEl.textContent = 'Auto-step request delayed. Retrying in 20s...';
+                        if (statusEl) statusEl.textContent = 'Auto-step request delayed. Retrying in 8s...';
                     } finally {
                         busy = false;
                     }
@@ -230,7 +346,7 @@
                     if (statusEl) statusEl.textContent = 'Live browser polling paused.';
                 });
 
-                timer = setInterval(runTick, 20000);
+                timer = setInterval(runTick, 8000);
             })();
         </script>
         @endpush

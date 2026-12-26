@@ -315,8 +315,9 @@
                         <p class="mb-1 text-xs text-[#A1A1AA]">Assigned Tools</p>
                         <div class="flex flex-wrap gap-1">${tools || '<span class="text-xs text-[#A1A1AA]">None</span>'}</div>
                     </div>
-                    <div class="pt-2">
-                        <a href="${escapeHtml(agent.profile_url)}" class="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-[#FFFFFF] px-4 text-xs font-semibold text-[#09090B] hover:bg-[#E4E4E7]">Open Employee Profile</a>
+                    <div class="pt-2 flex flex-col gap-2">
+                        <a href="${escapeHtml(agent.profile_url)}" class="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg bg-[#FB923C] px-4 text-xs font-semibold text-[#09090B] hover:bg-[#F97316]">Watch Live Work &amp; Output</a>
+                        ${agent.slug === 'ui-ux-designer' ? `<a href="{{ route('design-board.index') }}" class="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg border border-[#343846] bg-[#181A22] px-4 text-xs font-semibold text-[#F4F4F5] hover:bg-[#222530]">Open Design Board</a>` : ''}
                     </div>
                 `;
                 inspector.classList.remove('hidden');

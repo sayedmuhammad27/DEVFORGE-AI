@@ -49,14 +49,42 @@
                 @else
                     <ul class="mt-3 space-y-1.5 text-xs">
                         @foreach ($files as $file)
-                            <li class="flex items-center justify-between gap-2 rounded-md border border-[#272A34] bg-[#181A22] px-2.5 py-2">
-                                <span class="truncate font-mono text-[11px] text-[#F4F4F5]">{{ $file['path'] }}</span>
-                                <span class="shrink-0 font-mono text-[10px] text-[#A1A1AA]">{{ number_format($file['size_bytes']) }} B</span>
+                            <li>
+                                <button
+                                    type="button"
+                                    data-ws-file="{{ $file['path'] }}"
+                                    class="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-md border border-[#272A34] bg-[#181A22] px-2.5 py-2 text-left hover:border-[#FB923C]"
+                                >
+                                    <span class="truncate font-mono text-[11px] text-[#F4F4F5]">{{ $file['path'] }}</span>
+                                    <span class="shrink-0 font-mono text-[10px] text-[#A1A1AA]">{{ number_format($file['size_bytes']) }} B</span>
+                                </button>
                             </li>
                         @endforeach
                     </ul>
+                    <pre id="ws-file-viewer" class="mt-3 hidden max-h-[380px] overflow-auto rounded-lg border border-[#272A34] bg-[#09090B] p-3 font-mono text-[11px] text-[#E4E4E7] whitespace-pre-wrap"></pre>
                 @endif
             @endif
         </x-panel>
     </div>
+
+    @if ($selected)
+        @push('scripts')
+        <script>
+            (function () {
+                const viewer = document.getElementById('ws-file-viewer');
+                document.querySelectorAll('[data-ws-file]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        if (!viewer) return;
+                        const path = btn.dataset.wsFile;
+                        viewer.classList.remove('hidden');
+                        viewer.textContent = `Loading ${path}...`;
+                        const res = await fetch(`{{ route('api.workspaces.file', $selected) }}?path=${encodeURIComponent(path)}`, { headers: { Accept: 'application/json' } });
+                        const data = await res.json();
+                        viewer.textContent = data.ok ? `// ${data.path}\n\n${data.content}` : (data.error || 'Error reading file');
+                    });
+                });
+            })();
+        </script>
+        @endpush
+    @endif
 </x-layouts.app>
