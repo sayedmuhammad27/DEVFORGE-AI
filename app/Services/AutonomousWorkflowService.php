@@ -565,17 +565,25 @@ class AutonomousWorkflowService
             ? "Sedang bekerja: {$agent->name} menangani {$task->code} ({$task->title})."
             : "Now working: {$agent->name} started {$task->code} ({$task->title}).");
 
-        $recentArtifacts = $project->artifacts()->latest()->limit(4)->get()->reverse();
+        $recentArtifacts = $project->artifacts()
+            ->where('type', '!=', 'clarification_request')
+            ->latest()
+            ->limit(4)
+            ->get()
+            ->reverse();
         $artifactContext = [];
         foreach ($recentArtifacts as $art) {
-            $artifactContext[] = "[{$art->type}] {$art->title}: ".mb_substr((string) $art->summary, 0, 260);
+            $cleanSummary = $this->stripEscalationMarkers((string) $art->summary);
+            if (mb_strlen($cleanSummary) >= 20) {
+                $artifactContext[] = "[{$art->type}] {$art->title}: ".mb_substr($cleanSummary, 0, 260);
+            }
         }
 
         $directorAnswers = AgentMemory::query()
             ->where('project_id', $project->id)
             ->where('memory_key', 'like', 'director_answer:%')
-            ->latest()
-            ->limit(4)
+            ->latest('id')
+            ->limit(6)
             ->pluck('content')
             ->all();
 
@@ -586,18 +594,18 @@ class AutonomousWorkflowService
         $promptParts = [
             "Project: {$project->code} ({$project->name}) | Stack: {$project->stack} | Phase: {$task->phase}",
             "Your assigned task ({$task->code}): {$task->title}",
-            "Brief:\n".mb_substr((string) $project->brief, 0, 2200),
         ];
+        if ($directorAnswers !== []) {
+            $promptParts[] = "FINAL DIRECTOR DECISIONS ALREADY ANSWERED (DO NOT re-ask these questions, follow them strictly):\n".implode("\n", $directorAnswers);
+        }
+        $promptParts[] = "Brief:\n".mb_substr((string) $project->brief, 0, 2200);
         if ($artifactContext !== []) {
             $promptParts[] = "Previous department summaries:\n".implode("\n", $artifactContext);
-        }
-        if ($directorAnswers !== []) {
-            $promptParts[] = "Director decisions/answers:\n".implode("\n", $directorAnswers);
         }
         if ($isReviewerRole) {
             $promptParts[] = 'If you detect a CRITICAL defect or security vulnerability that MUST block release, include a dedicated line starting with `[CRITICAL_BLOCKER]: ` explaining the exact defect.';
         }
-        $promptParts[] = 'Only if a real trade-off, suggestion, or decision requires Human Director input before continuing, add a dedicated line starting with `[PERLU KEPUTUSAN]: ` or `[SARAN]: ` followed by one concise question.';
+        $promptParts[] = 'Produce your concrete deliverable first. Only if a BRAND NEW trade-off not covered by the decisions above genuinely blocks work, add one line starting with `[PERLU KEPUTUSAN]: ` or `[SARAN]: `.';
         $promptParts[] = $langRule;
 
         $sketchNote = '';
@@ -680,7 +688,12 @@ class AutonomousWorkflowService
         }
 
         $content = (string) $res['content'];
-        $artifactType = match ($agent->slug) {
+        $cleanBody = $this->stripEscalationMarkers($content);
+        $question = $this->extractEscalationQuestion($content);
+        $isDuplicateQuestion = $question !== null && $this->isAlreadyAnsweredQuestion($project, $question);
+        $isQuestionOnly = mb_strlen($cleanBody) < 40;
+
+        $artifactType = ($question !== null && $isQuestionOnly) ? 'clarification_request' : match ($agent->slug) {
             'business-analyst' => 'srs_brd',
             'system-architect' => 'architecture',
             'ui-ux-designer' => 'design_spec',
@@ -699,12 +712,12 @@ class AutonomousWorkflowService
             $agent,
             $artifactType,
             "{$task->code}: {$task->title}",
-            $content,
+            $isDuplicateQuestion && $cleanBody !== '' ? $cleanBody : $content,
             $task,
             strtolower($task->code).'.md',
         );
 
-        if (in_array($agent->slug, ['backend-developer', 'database-engineer'], true)) {
+        if (in_array($agent->slug, ['backend-developer', 'database-engineer'], true) && ! $isQuestionOnly) {
             $this->activity->sendToServerRoom($agent, "Menyimpan {$task->code} ke Ruang Server", $project, 60);
         }
 
@@ -725,9 +738,24 @@ class AutonomousWorkflowService
             return ['ok' => true, 'status' => 'awaiting_input', 'message' => $msg, 'task_code' => $task->code];
         }
 
-        // Check for genuine AI question/suggestion needing Director input.
-        $question = $this->extractEscalationQuestion($content);
-        if ($question !== null) {
+        // Check for genuine NEW AI question/suggestion needing Director input (suppress already-answered duplicates!).
+        if ($question !== null && $isDuplicateQuestion) {
+            $this->orchestrator->logEvent(
+                $project,
+                $task->phase,
+                'workflow.duplicate_question_suppressed',
+                'info',
+                "{$agent->name} repeated an already-answered question on {$task->code}; suppressed using Director memory.",
+                $agent,
+                null,
+                $task,
+            );
+            $content = $cleanBody !== ''
+                ? $cleanBody
+                : ($isId
+                    ? "Catatan: {$agent->name} mengulang pertanyaan yang sudah pernah Anda jawab, sehingga keputusan sebelumnya tetap dipakai dan task dilanjutkan."
+                    : "Note: {$agent->name} repeated an already-answered question, so your prior decision remains in effect and the task continued.");
+        } elseif ($question !== null) {
             $task->forceFill(['status' => 'review'])->save();
             $project->forceFill([
                 'awaiting_director_input' => true,
@@ -895,6 +923,58 @@ class AutonomousWorkflowService
         }
 
         return null;
+    }
+
+    private function stripEscalationMarkers(string $content): string
+    {
+        $lines = preg_split('/\r?\n/', $content) ?: [];
+        $kept = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*\[(PERLU KEPUTUSAN|SARAN|APPROVAL|QUESTION|Incomplete output[^\]]*)\]/i', $line)) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+
+        return trim(implode("\n", $kept));
+    }
+
+    private function isAlreadyAnsweredQuestion(Project $project, string $question): bool
+    {
+        $normalize = static function (string $s): string {
+            $lower = mb_strtolower($s);
+            $stripped = preg_replace('/[^a-z0-9\s]+/u', ' ', $lower) ?? $lower;
+
+            return trim(preg_replace('/\s+/', ' ', $stripped) ?? '');
+        };
+
+        $target = $normalize($question);
+        if ($target === '') {
+            return false;
+        }
+
+        $memories = AgentMemory::query()
+            ->where('project_id', $project->id)
+            ->where('memory_key', 'like', 'director_answer:%')
+            ->pluck('content');
+
+        foreach ($memories as $mem) {
+            if (preg_match('/Question:\s*(.+?)(?:\r?\nDirector reply:|$)/is', (string) $mem, $m)) {
+                $existing = $normalize($m[1]);
+                if ($existing === '') {
+                    continue;
+                }
+                if ($existing === $target) {
+                    return true;
+                }
+                similar_text($existing, $target, $pct);
+                if ($pct >= 72.0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function extractCriticalBlocker(string $content): ?string

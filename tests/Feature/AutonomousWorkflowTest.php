@@ -361,4 +361,54 @@ class AutonomousWorkflowTest extends TestCase
         $this->assertSame('completed', $task->fresh()->status);
         $this->assertStringContainsString('hop-3:latest', (string) $res->json('reply'));
     }
+
+    public function test_duplicate_already_answered_escalation_question_is_suppressed_and_stripped_from_downstream_context(): void
+    {
+        $question = 'Apakah sistem POS web ini harus diintegrasikan dengan sistem e-commerce?';
+
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+            '*/chat/completions' => Http::sequence()
+                ->push(['choices' => [['message' => ['content' => "[PERLU KEPUTUSAN]: {$question}"]]], 'usage' => ['prompt_tokens' => 20, 'completion_tokens' => 15]], 200)
+                ->push(['choices' => [['message' => ['content' => 'Schema users, products, orders siap dan tidak memakai integrasi e-commerce.']]], 'usage' => ['prompt_tokens' => 25, 'completion_tokens' => 20]], 200),
+        ]);
+
+        $project = Project::query()->create([
+            'code' => 'DF-PRJ-DUP',
+            'name' => 'SMARTPOS Dup Guard',
+            'slug' => 'smartpos-dup-guard',
+            'brief' => 'Standalone web POS system.',
+            'auto_mode' => true,
+            'ceo_authorized_at' => now(),
+            'telegram_chat_id' => '8002354200',
+            'created_by' => $this->director->id,
+        ]);
+
+        \App\Models\AgentMemory::query()->create([
+            'project_id' => $project->id,
+            'scope' => 'project',
+            'memory_key' => 'director_answer:1',
+            'content' => "Question: {$question}\nDirector reply: Tidak perlu integrasi e-commerce dulu.",
+            'source_type' => 'user',
+            'source_id' => $this->director->id,
+        ]);
+
+        $db = Agent::query()->where('slug', 'database-engineer')->firstOrFail();
+        $be = Agent::query()->where('slug', 'backend-developer')->firstOrFail();
+
+        $t1 = $project->tasks()->create(['code' => 'DF-PRJ-DUP-T05', 'title' => 'Schema design', 'phase' => 6, 'status' => 'queued', 'assigned_agent_id' => $db->id]);
+        $t2 = $project->tasks()->create(['code' => 'DF-PRJ-DUP-T06', 'title' => 'Backend endpoints', 'phase' => 6, 'status' => 'queued', 'assigned_agent_id' => $be->id]);
+        $t2->dependencies()->attach($t1->id, ['dependency_type' => 'blocks']);
+
+        $workflow = app(AutonomousWorkflowService::class);
+        $r1 = $workflow->advanceProject($project, '8002354200', 1, 'id');
+        $this->assertSame('stepped', $r1['status']);
+        $this->assertFalse($project->fresh()->awaiting_director_input);
+        $this->assertSame('completed', $t1->fresh()->status);
+        $this->assertDatabaseHas('artifacts', ['project_id' => $project->id, 'type' => 'clarification_request']);
+
+        $r2 = $workflow->advanceProject($project, '8002354200', 1, 'id');
+        $this->assertSame('stepped', $r2['status']);
+        $this->assertSame('completed', $t2->fresh()->status);
+    }
 }
