@@ -676,8 +676,12 @@ class AutonomousWorkflowService
             }
         }
 
+        $invokeContext = in_array($agent->slug, ['database-engineer', 'backend-developer', 'frontend-developer'], true)
+            ? ['disable_web_tools' => true]
+            : [];
+
         try {
-            $res = $this->gateway->invoke($agent, implode("\n\n", $promptParts), $project, $task);
+            $res = $this->gateway->invoke($agent, implode("\n\n", $promptParts), $project, $task, $invokeContext);
         } catch (Throwable $e) {
             $task->forceFill(['status' => 'failed'])->save();
             $msg = $isId

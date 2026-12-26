@@ -82,7 +82,8 @@ class ModelGateway
             $attemptTimeout = $provider->is_local ? 180 : min(25, max(8, $remaining));
 
             try {
-                $webEnabled = (bool) \App\Models\CompanySetting::getValue('enable_agent_web_browser', true);
+                $webDisabledByContext = (bool) ($context['disable_web_tools'] ?? false);
+                $webEnabled = ! $webDisabledByContext && (bool) \App\Models\CompanySetting::getValue('enable_agent_web_browser', true);
                 $canSearch = $webEnabled && $agent->canUseTool('web_search');
                 $canBrowse = $webEnabled && $agent->canUseTool('web_browse');
                 $toolHint = '';
@@ -94,11 +95,13 @@ class ModelGateway
                     $toolHint = "\n\n[Optional web tools: only if you genuinely need live external facts, reply with a single line starting with ".implode(' or ', $allowed).' and wait for the result.]';
                 }
 
-                $workingPrompt = $userPrompt.$toolHint;
+                $basePrompt = $userPrompt;
+                $workingPrompt = $basePrompt.$toolHint;
                 $totalPromptTokens = 0;
                 $totalCompletionTokens = 0;
                 $result = ['content' => '', 'prompt_tokens' => 0, 'completion_tokens' => 0];
                 $web = app(WebResearchService::class);
+                $toolContext = '';
 
                 for ($hop = 0; $hop < 3; $hop++) {
                     $lastFlush = 0.0;
@@ -118,31 +121,50 @@ class ModelGateway
                     $totalCompletionTokens += $step['completion_tokens'];
                     $result = $step;
 
-                    if ($hop >= 2 || (! $canSearch && ! $canBrowse)) {
+                    $contentText = (string) $step['content'];
+                    $isBareSearch = $canSearch && (bool) preg_match('/^\[WEB_SEARCH\]\s*:\s*(.+)$/im', $contentText, $wm);
+                    $isBareFetch = ! $isBareSearch && $canBrowse && (bool) preg_match('/^\[WEB_FETCH\]\s*:\s*(https?:\/\/\S+)$/im', $contentText, $fm);
+
+                    if (! $isBareSearch && ! $isBareFetch) {
                         break;
                     }
 
-                    $contentText = (string) $step['content'];
-                    if ($canSearch && preg_match('/^\[WEB_SEARCH\]\s*:\s*(.+)$/im', $contentText, $wm)) {
+                    if ($hop >= 2) {
+                        break;
+                    }
+
+                    if ($isBareSearch) {
                         $query = trim($wm[1]);
                         $sr = $web->search($query, 5);
                         $this->audit->recordAgentAction($agent, 'web.search', 'agent_run', $run->id, 'info', ['query' => mb_substr($query, 0, 120), 'ok' => $sr['ok']], $project?->id);
-                        $workingPrompt .= "\n\nTool result ({$query}):\n".$web->formatSearchSummary($sr)."\nNow give your final answer based only on real results above (do not invent data).";
+                        $toolContext .= "\n\nTool result ({$query}):\n".$web->formatSearchSummary($sr);
+                        $workingPrompt = $basePrompt.$toolContext."\n\nIMPORTANT: Web lookup is complete. DO NOT emit [WEB_SEARCH] or [WEB_FETCH] again. Produce your complete final deliverable now using only real facts above.";
                         continue;
                     }
 
-                    if ($canBrowse && preg_match('/^\[WEB_FETCH\]\s*:\s*(https?:\/\/\S+)$/im', $contentText, $fm)) {
-                        $targetUrl = trim($fm[1]);
-                        $pr = $web->fetchPage($targetUrl);
-                        $this->audit->recordAgentAction($agent, 'web.fetch', 'agent_run', $run->id, 'info', ['url' => mb_substr($targetUrl, 0, 180), 'ok' => $pr['ok']], $project?->id);
-                        $excerpt = $pr['ok']
-                            ? "Page title: {$pr['title']}\nURL: {$pr['url']}\nExcerpt:\n{$pr['text']}"
-                            : "Web fetch blocked/failed honestly: {$pr['error']}";
-                        $workingPrompt .= "\n\nTool result:\n{$excerpt}\nNow give your final answer honestly based on that excerpt.";
-                        continue;
-                    }
+                    $targetUrl = trim($fm[1]);
+                    $pr = $web->fetchPage($targetUrl);
+                    $this->audit->recordAgentAction($agent, 'web.fetch', 'agent_run', $run->id, 'info', ['url' => mb_substr($targetUrl, 0, 180), 'ok' => $pr['ok']], $project?->id);
+                    $excerpt = $pr['ok']
+                        ? "Page title: {$pr['title']}\nURL: {$pr['url']}\nExcerpt:\n{$pr['text']}"
+                        : "Web fetch blocked/failed honestly: {$pr['error']}";
+                    $toolContext .= "\n\nTool result:\n{$excerpt}";
+                    $workingPrompt = $basePrompt.$toolContext."\n\nIMPORTANT: Web lookup is complete. DO NOT emit [WEB_SEARCH] or [WEB_FETCH] again. Produce your complete final deliverable now.";
+                }
 
-                    break;
+                // Final safety net: if a small model still emitted a bare [WEB_SEARCH]/[WEB_FETCH] marker, retry once with tools removed.
+                $strippedFinal = trim((string) preg_replace('/^\[(?:WEB_SEARCH|WEB_FETCH)\]\s*:\s*.*$/im', '', (string) $result['content']));
+                if ($strippedFinal === '' || (mb_strlen($strippedFinal) < 35 && preg_match('/^\[(?:WEB_SEARCH|WEB_FETCH)\]/im', (string) $result['content']))) {
+                    $retryPrompt = $basePrompt.$toolContext."\n\nDO NOT call any web tools. Output your complete final deliverable directly now.";
+                    $retryStep = $this->dispatchToProvider($config, (string) $agent->system_prompt, $retryPrompt, $context, $attemptTimeout, null);
+                    $totalPromptTokens += $retryStep['prompt_tokens'];
+                    $totalCompletionTokens += $retryStep['completion_tokens'];
+                    $result = $retryStep;
+                    $cleanRetry = trim((string) preg_replace('/^\[(?:WEB_SEARCH|WEB_FETCH)\]\s*:\s*.*$/im', '', (string) $result['content']));
+                    if ($cleanRetry === '' || (mb_strlen($cleanRetry) < 20 && preg_match('/^\[(?:WEB_SEARCH|WEB_FETCH)\]/im', (string) $result['content']))) {
+                        throw new RuntimeException('Model repeatedly emitted web-tool directive instead of a deliverable.');
+                    }
+                    $result['content'] = $cleanRetry;
                 }
 
                 $result['prompt_tokens'] = $totalPromptTokens;

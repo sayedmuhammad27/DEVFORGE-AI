@@ -212,4 +212,26 @@ class LiveWorkAndGitHubTest extends TestCase
         $this->assertTrue($created->auto_mode);
         $this->assertStringContainsString($created->code, (string) $res->json('reply'));
     }
+
+    public function test_model_gateway_recovers_from_repeated_web_search_directive(): void
+    {
+        Http::fake([
+            'https://html.duckduckgo.com/html/' => Http::response(
+                '<div class="result"><a class="result__a" href="https://laravel.com/docs/12.x">Laravel Docs</a><div class="result__snippet">Migrations guide.</div></div>',
+                200
+            ),
+            '*/chat/completions' => Http::sequence()
+                ->push(['choices' => [['message' => ['content' => '[WEB_SEARCH]: laravel migration generator']]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 8]], 200)
+                ->push(['choices' => [['message' => ['content' => '[WEB_SEARCH]: laravel migration generator']]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 8]], 200)
+                ->push(['choices' => [['message' => ['content' => '[WEB_SEARCH]: laravel migration generator']]], 'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 8]], 200)
+                ->push(['choices' => [['message' => ['content' => '<?php // Real controller code returned after tool hint stripped']]], 'usage' => ['prompt_tokens' => 25, 'completion_tokens' => 18]], 200),
+        ]);
+
+        $backend = Agent::query()->where('slug', 'backend-developer')->firstOrFail();
+        $res = app(\App\Services\ModelGateway::class)->invoke($backend, 'Write a Laravel controller for orders.');
+
+        $this->assertTrue($res['ok']);
+        $this->assertStringNotContainsString('[WEB_SEARCH]', (string) $res['content']);
+        $this->assertStringContainsString('Real controller code', (string) $res['content']);
+    }
 }
