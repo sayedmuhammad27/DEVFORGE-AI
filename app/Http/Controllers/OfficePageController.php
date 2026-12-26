@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\AgentStatus;
 use App\Models\Agent;
 use App\Models\AgentMessage;
+use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\Department;
 use App\Models\DesignSketch;
@@ -12,6 +13,7 @@ use App\Models\OfficeMeeting;
 use App\Models\Project;
 use App\Models\SharedFacility;
 use App\Models\Task;
+use App\Services\ProgressEstimator;
 use Illuminate\View\View;
 
 class OfficePageController extends Controller
@@ -63,21 +65,41 @@ class OfficePageController extends Controller
 
         $awaitingProjects = $projects->where('awaiting_director_input', true)->values();
 
+        $estimator = app(ProgressEstimator::class);
+        $avgMap = $estimator->avgSecondsByAgent();
+        $runningRuns = AgentRun::query()
+            ->where('status', 'running')
+            ->latest('id')
+            ->get()
+            ->unique('agent_id')
+            ->keyBy('agent_id');
+
         $recentHandoffs = AgentMessage::query()
             ->with(['senderAgent', 'recipientAgent', 'project'])
             ->whereNotNull('sender_agent_id')
             ->whereNotNull('recipient_agent_id')
             ->latest('id')
-            ->limit(8)
+            ->limit(12)
             ->get()
-            ->map(fn (AgentMessage $m): array => [
-                'id' => $m->id,
-                'from_slug' => $m->senderAgent?->slug,
-                'to_slug' => $m->recipientAgent?->slug,
-                'event_type' => $m->event_type,
-                'project_code' => $m->project?->code,
-                'created_at' => $m->created_at?->toIso8601String(),
-            ])
+            ->map(function (AgentMessage $m): array {
+                $summary = trim((string) ($m->payload['summary'] ?? $m->payload['text'] ?? $m->payload['comment'] ?? ''));
+                $summary = preg_replace('/\s+/', ' ', $summary) ?: $m->event_type;
+                $spot = in_array($m->event_type, ['task_handoff', 'design_feedback'], true) ? 'garden' : 'meeting_room';
+
+                return [
+                    'id' => $m->id,
+                    'from_slug' => $m->senderAgent?->slug,
+                    'from_name' => str_replace(' Agent', '', (string) $m->senderAgent?->name),
+                    'to_slug' => $m->recipientAgent?->slug,
+                    'to_name' => str_replace(' Agent', '', (string) $m->recipientAgent?->name),
+                    'event_type' => $m->event_type,
+                    'message' => mb_substr($summary, 0, 180),
+                    'location' => $spot,
+                    'project_code' => $m->project?->code,
+                    'created_at' => $m->created_at?->toIso8601String(),
+                    'time_ago' => $m->created_at?->diffForHumans(),
+                ];
+            })
             ->filter(fn (array $h): bool => $h['from_slug'] && $h['to_slug'] && $h['from_slug'] !== $h['to_slug'])
             ->values();
 
@@ -87,9 +109,16 @@ class OfficePageController extends Controller
             'state' => [
                 'timestamp' => now()->toIso8601String(),
                 'director_first_name' => $userName,
-                'agents' => $agents->map(function (Agent $a) use ($todayCounts): array {
+                'agents' => $agents->map(function (Agent $a) use ($todayCounts, $estimator, $avgMap, $runningRuns): array {
                     $payload = $a->toOfficePayload();
                     $payload['today_completed'] = (int) ($todayCounts[$a->id] ?? 0);
+                    $eta = $estimator->forAgent($a, $avgMap, $runningRuns->get($a->id));
+                    $payload['eta_remaining_seconds'] = $eta['eta_remaining_seconds'];
+                    $payload['estimated_total_seconds'] = $eta['estimated_total_seconds'];
+                    $payload['elapsed_seconds'] = $eta['elapsed_seconds'];
+                    $payload['progress_pct'] = $eta['progress_pct'];
+                    $payload['is_over_avg'] = $eta['is_over_avg'];
+                    $payload['eta_label'] = ProgressEstimator::formatDuration($eta['eta_remaining_seconds']);
 
                     return $payload;
                 })->values(),
@@ -102,21 +131,28 @@ class OfficePageController extends Controller
                     'accent_hex' => $d->accent_hex,
                 ])->values(),
                 'facilities' => $facilities->map(fn (SharedFacility $f): array => $f->toOfficePayload())->values(),
-                'projects' => $projects->map(fn (Project $p): array => [
-                    'id' => $p->id,
-                    'code' => $p->code,
-                    'name' => mb_substr(trim(strtok($p->name, "\n") ?: $p->name), 0, 48),
-                    'phase' => $p->phase,
-                    'phase_label' => $p->phaseLabel(),
-                    'status' => $p->status,
-                    'auto_mode' => (bool) $p->auto_mode,
-                    'awaiting_director_input' => (bool) $p->awaiting_director_input,
-                    'pending_question' => $p->pending_question ? mb_substr($p->pending_question, 0, 140) : null,
-                    'pending_agent_name' => $p->pendingQuestionAgent?->name,
-                    'completed_tasks' => (int) $p->completed_tasks_count,
-                    'total_tasks' => (int) $p->tasks_count,
-                    'url' => route('projects.show', $p),
-                ])->values(),
+                'projects' => $projects->map(function (Project $p) use ($estimator, $avgMap): array {
+                    $stats = $estimator->forProject($p, $avgMap);
+
+                    return [
+                        'id' => $p->id,
+                        'code' => $p->code,
+                        'name' => mb_substr(trim(strtok($p->name, "\n") ?: $p->name), 0, 48),
+                        'phase' => $p->phase,
+                        'phase_label' => $p->phaseLabel(),
+                        'status' => $p->status,
+                        'auto_mode' => (bool) $p->auto_mode,
+                        'awaiting_director_input' => (bool) $p->awaiting_director_input,
+                        'pending_question' => $p->pending_question ? mb_substr($p->pending_question, 0, 140) : null,
+                        'pending_agent_name' => $p->pendingQuestionAgent?->name,
+                        'completed_tasks' => (int) $p->completed_tasks_count,
+                        'total_tasks' => (int) $p->tasks_count,
+                        'progress_pct' => $stats['progress_pct'],
+                        'eta_remaining_seconds' => $stats['eta_remaining_seconds'],
+                        'eta_label' => ProgressEstimator::formatDuration($stats['eta_remaining_seconds']),
+                        'url' => route('projects.show', $p),
+                    ];
+                })->values(),
                 'recent_handoffs' => $recentHandoffs,
                 'notices' => [
                     'approvals_count' => $pendingApprovals->count(),

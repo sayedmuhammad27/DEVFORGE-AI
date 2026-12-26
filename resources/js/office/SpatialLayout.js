@@ -1,11 +1,11 @@
-// Single source of truth for the spacious Dark Obsidian 3D office layout.
+// Single source of truth for the spacious Dark Obsidian 3D office layout (with Garden, Billiard, PlayStation & Ping-Pong).
 // Every corridor, gap, and room footprint is derived here so agents NEVER clip through walls or rooms.
 
-export const FLOOR_CENTER_Z = 5.2;
-export const FLOOR_WIDTH = 62.0;
-export const FLOOR_DEPTH = 57.0;
+export const FLOOR_CENTER_Z = 5.4;
+export const FLOOR_WIDTH = 70.0;
+export const FLOOR_DEPTH = 59.0;
 
-export const ROW_ZS = [-15.5, -4.2, 7.0, 18.2, 28.0];
+export const ROW_ZS = [-15.5, -4.2, 7.0, 18.2, 28.2];
 // Wide horizontal corridors strictly South (+Z) of rows 0..3 (row 4 uses corridor 3 at +23.8).
 export const CORRIDOR_ZS = [-9.8, 1.5, 12.6, 23.8];
 
@@ -39,8 +39,8 @@ export const ROOM_POSITIONS = {
     'security-engineer': { x: 13.2, z: 18.2, row: 3, w: 5.6, d: 5.0, deskYaw: 0 },
     'code-reviewer': { x: 22.0, z: 18.2, row: 3, w: 5.6, d: 5.0, deskYaw: 0 },
 
-    // Row 4: Front Office (CRM) centered in Lobby facing visitors
-    'customer-relations-manager': { x: 0.0, z: 28.0, row: 4, w: 6.4, d: 5.0, deskYaw: 0 },
+    // Row 4: Front Office (CRM) centered in Lobby
+    'customer-relations-manager': { x: 0.0, z: 28.2, row: 4, w: 6.4, d: 5.0, deskYaw: 0 },
 };
 
 // Free vertical X gaps strictly BETWEEN rooms for crossing each row (guaranteed zero collision).
@@ -49,7 +49,7 @@ export const ROW_GAPS_X = {
     1: [-27.2, -14.1, -4.7, 4.7, 14.1, 27.2],
     2: [-27.2, -14.1, -4.7, 4.7, 14.1, 27.2],
     3: [-27.2, -17.6, -8.8, 0.0, 8.8, 17.6, 27.2],
-    4: [-27.2, -10.5, 10.5, 27.2],
+    4: [-30.0, -10.5, 8.5, 30.5],
 };
 
 export function getRoomLayout(slug, fallbackPos = { x: 0, z: 0 }) {
@@ -60,13 +60,10 @@ export function getRoomLayout(slug, fallbackPos = { x: 0, z: 0 }) {
 }
 
 export function getDoorPoint(x, z) {
-    // Determine which row this room/spot belongs to and return the open corridor point straight out its doorway.
     const row = getNearestRow(z);
     if (row === 4) {
-        // Lobby CRM opens North (+open space) directly into corridor 3 (z = 23.8).
         return { x, z: CORRIDOR_ZS[3], row: 4, corridorIdx: 3 };
     }
-    // Rows 0..3 all have solid walls on -Z, -X, +X and open doorway on +Z.
     return { x, z: CORRIDOR_ZS[row], row, corridorIdx: row };
 }
 
@@ -84,6 +81,10 @@ export function getNearestRow(z) {
 }
 
 export const MEETING_CENTER = { x: 0.0, z: -4.2 };
+export const GARDEN_CHAT_SPOTS = [
+    { x: 26.2, z: 26.6, yaw: Math.PI * 0.45 },
+    { x: 29.0, z: 26.6, yaw: -Math.PI * 0.45 },
+];
 export const DESIGN_BOARD_DOCK = { x: -9.4, z: -1.6 };
 export const SERVER_DOCKS = [
     { x: 17.4, z: 8.6 },

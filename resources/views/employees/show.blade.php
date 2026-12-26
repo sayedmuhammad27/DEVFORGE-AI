@@ -274,7 +274,8 @@
                     dot.style.backgroundColor = dotColor;
 
                     const taskText = a.active_task ? `${a.active_task.code}: ${a.active_task.title}` : (a.activity_note || 'Standing by at desk');
-                    statusLine.textContent = `${taskText} (${a.model || 'unassigned'})`;
+                    const etaTxt = a.is_over_avg ? `over avg (${a.elapsed_seconds}s)` : `ETA ~${a.eta_label || '25s'}`;
+                    statusLine.textContent = `${taskText} (${a.model || 'unassigned'}) | ${a.progress_pct || 0}% | ${etaTxt}`;
 
                     if (r) {
                         runMeta.textContent = `Run #${r.id} | ${r.status}${r.project_code ? ' | ' + r.project_code : ''} | ${r.tokens_used || 0} tok | ${r.duration_ms ? r.duration_ms + ' ms' : 'running...'}`;

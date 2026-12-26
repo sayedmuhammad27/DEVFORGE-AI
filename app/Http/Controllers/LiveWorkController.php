@@ -25,6 +25,8 @@ class LiveWorkController extends Controller
         $agent->load(['activeTask.project', 'modelConfig.provider']);
 
         $latestRun = $agent->runs()->with('project')->latest('id')->first();
+        $estimator = app(\App\Services\ProgressEstimator::class);
+        $eta = $estimator->forAgent($agent, null, $latestRun && $latestRun->status === 'running' ? $latestRun : null);
         $activeProject = $agent->activeTask?->project
             ?? $latestRun?->project
             ?? Project::query()->latest('updated_at')->first();
@@ -82,6 +84,12 @@ class LiveWorkController extends Controller
                 'activity_note' => $agent->activity_note,
                 'model' => $agent->modelConfig?->model_name,
                 'provider' => $agent->modelConfig?->provider?->name,
+                'eta_remaining_seconds' => $eta['eta_remaining_seconds'],
+                'estimated_total_seconds' => $eta['estimated_total_seconds'],
+                'elapsed_seconds' => $eta['elapsed_seconds'],
+                'progress_pct' => $eta['progress_pct'],
+                'is_over_avg' => $eta['is_over_avg'],
+                'eta_label' => \App\Services\ProgressEstimator::formatDuration($eta['eta_remaining_seconds']),
                 'active_task' => $agent->activeTask ? [
                     'code' => $agent->activeTask->code,
                     'title' => $agent->activeTask->title,

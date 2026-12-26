@@ -6,7 +6,7 @@ function lerpAngle(current, target, alpha) {
     return current + diff * alpha;
 }
 
-const AMENITY_KEYS = ['coffee', 'water_cooler', 'lounge_sofa', 'ping_pong', 'bookshelf'];
+const AMENITY_KEYS = ['coffee', 'playstation', 'billiard', 'ping_pong', 'garden', 'water_cooler', 'bookshelf'];
 
 export class StatusAnimator {
     constructor(reduceMotion = false) {
@@ -30,7 +30,7 @@ export class StatusAnimator {
         data.bubbleEl.classList.remove('hidden');
     }
 
-    tick(characters, workstations, facilities, elapsedSeconds, deltaSeconds = 0.016) {
+    tick(characters, workstations, facilities, elapsedSeconds, deltaSeconds = 0.016, envGroup = null) {
         const dt = Math.min(Math.max(deltaSeconds, 0.004), 0.06);
         let serverBusy = false;
 
@@ -165,10 +165,15 @@ export class StatusAnimator {
                     } else if (data.handoff?.phase === 'delivering') {
                         const destWs = workstations?.get(data.handoff.toSlug);
                         if (destWs) destWs.userData.handoffFlashUntil = elapsedSeconds + 3.4;
-                        data.handoff.phase = 'returning';
-                        data.path = buildCorridorPath(character.position, data.homePos);
-                        data.finalTarget = { x: data.homePos.x, z: data.homePos.z, yaw: data.homeYaw };
-                        this.setBubble(data, '');
+                        if (data.handoff.meetAtGarden) {
+                            data.handoff.phase = 'chatting';
+                            data.handoff.chatUntil = elapsedSeconds + 7.5;
+                        } else {
+                            data.handoff.phase = 'returning';
+                            data.path = buildCorridorPath(character.position, data.homePos);
+                            data.finalTarget = { x: data.homePos.x, z: data.homePos.z, yaw: data.homeYaw };
+                            this.setBubble(data, '');
+                        }
                     } else if (data.handoff?.phase === 'returning') {
                         data.handoff = null;
                     }
@@ -184,7 +189,32 @@ export class StatusAnimator {
 
             const t = elapsedSeconds + phaseOffset;
 
-            if (activityLocation === 'design_board') {
+            if (data.handoff?.phase === 'chatting') {
+                this.setBubble(data, data.handoff.label);
+                bodyGroup.position.y = baseBodyY + Math.abs(Math.sin(t * 4.5)) * 0.04;
+                bodyGroup.rotation.x = 0.03;
+                bodyGroup.rotation.y = Math.sin(t * 2.0) * 0.14;
+                rightArm.rotation.x = -0.5 + Math.sin(t * 6.0) * 0.22;
+                leftArm.rotation.x = -0.25 + Math.cos(t * 6.0) * 0.14;
+                if (elapsedSeconds >= (data.handoff.chatUntil || 0)) {
+                    data.handoff.phase = 'returning';
+                    data.path = buildCorridorPath(character.position, data.homePos);
+                    data.finalTarget = { x: data.homePos.x, z: data.homePos.z, yaw: data.homeYaw };
+                    this.setBubble(data, '');
+                }
+            } else if (data.idleState?.kind === 'visit' && data.idleState.phase === 'at_spot' && data.idleState.key === 'playstation') {
+                bodyGroup.position.y = baseBodyY - 0.08 + Math.sin(t * 3.2) * 0.02;
+                bodyGroup.rotation.x = 0.14;
+                bodyGroup.rotation.y = Math.sin(t * 2.2) * 0.08;
+                leftArm.rotation.x = -0.78 + Math.sin(t * 9.0) * 0.08;
+                rightArm.rotation.x = -0.78 + Math.cos(t * 9.0) * 0.08;
+            } else if (data.idleState?.kind === 'visit' && data.idleState.phase === 'at_spot' && ['billiard', 'ping_pong'].includes(data.idleState.key)) {
+                bodyGroup.position.y = baseBodyY + Math.sin(t * 3.0) * 0.025;
+                bodyGroup.rotation.x = 0.16;
+                bodyGroup.rotation.y = Math.sin(t * 1.4) * 0.1;
+                rightArm.rotation.x = -0.68 + Math.sin(t * 5.0) * 0.26;
+                leftArm.rotation.x = -0.45;
+            } else if (activityLocation === 'design_board') {
                 // Active drawing sweep with stylus across the Design Board.
                 bodyGroup.position.y = baseBodyY + Math.sin(t * 3.8) * 0.03;
                 bodyGroup.rotation.x = 0.05;
@@ -321,6 +351,28 @@ export class StatusAnimator {
                         : 0.65;
                     rackStrips[i].emissive.setHex(serverBusy ? 0x22d3ee : 0x22c55e);
                 }
+            }
+        }
+
+        // Living world details: bouncing ping-pong ball, Zen pond ripple ring, and pulsing PlayStation TV!
+        if (envGroup?.userData && !this.reduceMotion) {
+            const { pingBall, pondRipple, tvScreenMat } = envGroup.userData;
+            if (pingBall) {
+                const rally = Math.sin(elapsedSeconds * 3.8);
+                pingBall.position.x = 19.6 + rally * 1.15;
+                pingBall.position.y = 0.95 + Math.abs(Math.cos(elapsedSeconds * 7.6)) * 0.36;
+                pingBall.position.z = 28.6 + Math.sin(elapsedSeconds * 1.9) * 0.35;
+            }
+            if (pondRipple) {
+                const phase = (elapsedSeconds * 0.48) % 1;
+                const sc = 0.7 + phase * 2.5;
+                pondRipple.scale.set(sc, sc, 1);
+                pondRipple.material.opacity = (1 - phase) * 0.5;
+            }
+            if (tvScreenMat) {
+                const hue = (elapsedSeconds * 0.08) % 1;
+                tvScreenMat.emissive.setHSL(0.55 + Math.sin(hue * Math.PI * 2) * 0.18, 0.78, 0.55);
+                tvScreenMat.emissiveIntensity = 0.7 + Math.sin(elapsedSeconds * 3.2) * 0.25;
             }
         }
     }

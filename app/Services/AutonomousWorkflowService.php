@@ -416,6 +416,8 @@ class AutonomousWorkflowService
     {
         $isId = $lang === 'id';
         $agents = Agent::query()->with(['activeTask', 'modelConfig'])->orderBy('sort_order')->get();
+        $estimator = app(ProgressEstimator::class);
+        $avgMap = $estimator->avgSecondsByAgent();
         $meeting = OfficeMeeting::query()->where('status', 'active')->latest('started_at')->first();
         $pendingApprovals = Approval::query()->where('status', 'pending')->get();
         $waitingProjects = Project::query()->with('pendingQuestionAgent')->where('awaiting_director_input', true)->get();
@@ -425,11 +427,13 @@ class AutonomousWorkflowService
             'meeting_room' => 'Ruang Rapat',
             'server_room' => 'Ruang Server',
             'design_board' => 'Design Board',
+            'garden' => 'Taman',
         ] : [
             'desk' => 'Desk',
             'meeting_room' => 'Meeting Room',
             'server_room' => 'Server Room',
             'design_board' => 'Design Board',
+            'garden' => 'Garden',
         ];
 
         $busy = $agents->filter(fn (Agent $a): bool => in_array($a->status, [AgentStatus::WORKING, AgentStatus::THINKING, AgentStatus::COMMUNICATING, AgentStatus::REVIEWING, AgentStatus::ERROR], true));
@@ -437,7 +441,7 @@ class AutonomousWorkflowService
         $offlineCount = $agents->filter(fn (Agent $a): bool => $a->status === AgentStatus::OFFLINE)->count();
 
         $lines = [
-            $isId ? 'Aktivitas Tim DEVFORGE AI (Live DB):' : 'DEVFORGE AI Live Team Activity (DB):',
+            $isId ? 'Aktivitas Tim DEVFORGE AI (Live DB & Progres):' : 'DEVFORGE AI Live Team Activity & Progress (DB):',
         ];
 
         if ($busy->isEmpty()) {
@@ -447,9 +451,13 @@ class AutonomousWorkflowService
         } else {
             foreach ($busy as $agent) {
                 $loc = $locMap[$agent->effectiveActivityLocation()] ?? $agent->room_label;
+                $eta = $estimator->forAgent($agent, $avgMap);
+                $etaLabel = $eta['is_over_avg']
+                    ? ($isId ? "melewati rata-rata ({$eta['elapsed_seconds']}s)" : "over avg ({$eta['elapsed_seconds']}s)")
+                    : "ETA ~".ProgressEstimator::formatDuration($eta['eta_remaining_seconds'])." ({$eta['progress_pct']}%)";
                 $taskPart = $agent->activeTask ? " | {$agent->activeTask->code}: {$agent->activeTask->title}" : '';
                 $notePart = $agent->activity_note ? " ({$agent->activity_note})" : '';
-                $lines[] = "- {$agent->name} [{$agent->status->value}] @ {$loc}{$taskPart}{$notePart}";
+                $lines[] = "- {$agent->name} [{$agent->status->value} | {$etaLabel}] @ {$loc}{$taskPart}{$notePart}";
             }
         }
 
@@ -459,6 +467,21 @@ class AutonomousWorkflowService
 
         if ($meeting) {
             $lines[] = ($isId ? 'Rapat aktif: ' : 'Active meeting: ').$meeting->title.' ('.implode(', ', $meeting->participant_slugs).')';
+        }
+
+        $recentMsgs = \App\Models\AgentMessage::query()
+            ->with(['senderAgent', 'recipientAgent'])
+            ->whereNotNull('sender_agent_id')
+            ->whereNotNull('recipient_agent_id')
+            ->latest('id')
+            ->limit(3)
+            ->get();
+        if ($recentMsgs->isNotEmpty()) {
+            $lines[] = $isId ? "\nKomunikasi antar-agent terbaru:" : "\nLatest team communication:";
+            foreach ($recentMsgs as $rm) {
+                $snippet = mb_substr(trim((string) ($rm->payload['summary'] ?? $rm->payload['text'] ?? $rm->event_type)), 0, 110);
+                $lines[] = "- {$rm->senderAgent?->name} -> {$rm->recipientAgent?->name}: {$snippet}";
+            }
         }
 
         if ($waitingProjects->isNotEmpty()) {
@@ -478,11 +501,11 @@ class AutonomousWorkflowService
         $latestProject = Project::query()->whereNotIn('status', ['delivered', 'archived'])->latest('updated_at')->first();
         if ($latestProject) {
             $nextTask = $this->findNextReadyTask($latestProject);
-            $done = $latestProject->tasks()->where('status', 'completed')->count();
-            $total = $latestProject->tasks()->count();
+            $projStats = $estimator->forProject($latestProject, $avgMap);
+            $etaStr = ProgressEstimator::formatDuration($projStats['eta_remaining_seconds']);
             $lines[] = $isId
-                ? "\nProyek terakhir: {$latestProject->code} ({$latestProject->name}) | Fase {$latestProject->phase}/13 | {$done}/{$total} task selesai".($nextTask ? " | Antre berikutnya: {$nextTask->assignedAgent?->name}" : '')
-                : "\nLatest project: {$latestProject->code} ({$latestProject->name}) | Phase {$latestProject->phase}/13 | {$done}/{$total} tasks done".($nextTask ? " | Next queued: {$nextTask->assignedAgent?->name}" : '');
+                ? "\nProyek terakhir: {$latestProject->code} ({$latestProject->name}) | Fase {$latestProject->phase}/13 | Progres {$projStats['progress_pct']}% ({$projStats['completed']}/{$projStats['total']} task) | Estimasi sisa: ~{$etaStr}".($nextTask ? " | Berikutnya: {$nextTask->assignedAgent?->name}" : '')
+                : "\nLatest project: {$latestProject->code} ({$latestProject->name}) | Phase {$latestProject->phase}/13 | Progress {$projStats['progress_pct']}% ({$projStats['completed']}/{$projStats['total']} tasks) | Est. remaining: ~{$etaStr}".($nextTask ? " | Next: {$nextTask->assignedAgent?->name}" : '');
         }
 
         return implode("\n", $lines);
@@ -865,6 +888,15 @@ class AutonomousWorkflowService
     /** @return array{ok:bool, status:string, message:string} */
     private function handleNoReadyTask(Project $project, ?string $chatId, bool $isId): array
     {
+        // Auto-recover interrupted/stale in_progress tasks (> 4 min old without a recent run) so projects never freeze.
+        $recovered = $this->recoverStaleInProgressTasks($project);
+        if ($recovered > 0) {
+            $nextAfterRecovery = $this->findNextReadyTask($project);
+            if ($nextAfterRecovery) {
+                return $this->executeTaskStep($project, $nextAfterRecovery, $chatId, $isId);
+            }
+        }
+
         $openCount = $project->tasks()->whereIn('status', ['pending', 'queued', 'in_progress', 'review', 'blocked', 'failed'])->count();
         if ($openCount > 0) {
             $firstOpen = $project->tasks()->whereIn('status', ['blocked', 'failed', 'review', 'in_progress'])->first();
@@ -957,8 +989,34 @@ class AutonomousWorkflowService
         ];
     }
 
+    private function recoverStaleInProgressTasks(Project $project, int $staleMinutes = 4): int
+    {
+        $cutoff = now()->subMinutes($staleMinutes);
+        $stale = $project->tasks()
+            ->where('status', 'in_progress')
+            ->where(fn ($q) => $q->whereNull('started_at')->orWhere('started_at', '<', $cutoff))
+            ->get();
+
+        foreach ($stale as $task) {
+            $task->forceFill(['status' => 'queued'])->save();
+            $this->orchestrator->logEvent(
+                $project,
+                $task->phase,
+                'task.stale_recovered',
+                'warning',
+                "Auto-recovered stale in_progress task {$task->code} back to queue after interruption.",
+                $task->assignedAgent,
+                null,
+                $task,
+            );
+        }
+
+        return $stale->count();
+    }
+
     private function findNextReadyTask(Project $project, bool $includeFailed = false): ?Task
     {
+        $this->recoverStaleInProgressTasks($project);
         $statuses = $includeFailed ? ['queued', 'pending', 'failed'] : ['queued', 'pending'];
         $candidates = $project->tasks()
             ->with(['assignedAgent', 'dependencies'])

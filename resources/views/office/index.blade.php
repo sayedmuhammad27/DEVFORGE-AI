@@ -13,6 +13,7 @@
                 <button type="button" data-preset="plan" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Plan</button>
                 <button type="button" data-preset="closeup" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Close up</button>
                 <button type="button" data-preset="lobby" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Lobby</button>
+                <button type="button" data-preset="garden" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Garden &amp; Games</button>
                 <button type="button" id="reset-camera-btn" class="min-h-[36px] rounded-lg border border-[#343846] bg-[#181A22] px-2.5 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]">Reset view</button>
             </div>
 
@@ -181,6 +182,11 @@
             <div class="flex flex-wrap items-center justify-end gap-1.5">
                 <button
                     type="button"
+                    id="team-chat-btn"
+                    class="df-hud-surface inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]"
+                >Team Chat &amp; Progress</button>
+                <button
+                    type="button"
                     id="status-update-btn"
                     class="df-hud-surface inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]"
                 >Status update</button>
@@ -199,7 +205,7 @@
         <aside
             id="office-inspector"
             aria-label="Selected office item details"
-            class="df-hud-surface fixed inset-x-0 bottom-0 z-20 hidden max-h-[70dvh] overflow-y-auto rounded-t-[12px] p-5 sm:inset-x-auto sm:top-16 sm:right-3 sm:bottom-36 sm:w-[348px] sm:max-h-none sm:rounded-[10px]"
+            class="df-hud-surface fixed inset-x-0 bottom-0 z-20 hidden max-h-[70dvh] overflow-y-auto rounded-t-[12px] p-5 sm:inset-x-auto sm:top-[4.25rem] sm:right-3 sm:bottom-[10.25rem] sm:w-[348px] sm:max-h-none sm:rounded-[10px]"
         >
             <div class="flex items-start justify-between gap-2 border-b border-[#272A34] pb-3">
                 <div class="min-w-0">
@@ -337,22 +343,72 @@
 
             function renderStatusUpdateDrawer() {
                 inspectorEyebrow.textContent = 'Live Office Readout';
-                inspectorTitle.textContent = 'Status Update';
+                inspectorTitle.textContent = 'Status Update & ETA';
                 const rows = (state.agents || []).map((a) => {
                     const taskLine = a.active_task
                         ? `${escapeHtml(a.active_task.code)}: ${escapeHtml(a.active_task.title)}`
                         : (a.activity_note ? escapeHtml(a.activity_note) : 'Standing by at desk.');
+                    const active = ['WORKING', 'THINKING', 'REVIEWING', 'COMMUNICATING'].includes(a.status);
+                    const pct = Number(a.progress_pct || 0);
+                    const etaTxt = a.is_over_avg ? `${Number(a.elapsed_seconds || 0)}s elapsed` : `ETA ~${escapeHtml(a.eta_label || '25s')}`;
+                    const barHtml = active ? `
+                        <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#272A34]">
+                            <div class="h-full rounded-full bg-[#FB923C]" style="width:${Math.max(8, pct)}%"></div>
+                        </div>
+                        <p class="mt-1 font-mono text-[10px] text-[#FB923C]">${pct}% | ${etaTxt}</p>
+                    ` : '';
                     return `
                         <div class="rounded-lg border border-[#272A34] bg-[#121318] p-2.5 text-xs">
                             <div class="flex items-center justify-between gap-2">
                                 <a href="${escapeHtml(a.profile_url)}" class="font-bold text-[#F4F4F5] hover:text-[#FB923C]">${escapeHtml(a.name.replace(' Agent', ''))}</a>
-                                <span class="font-mono text-[10px] text-[#A1A1AA]">${escapeHtml(a.status)} · ${Number(a.today_completed || 0)} today</span>
+                                <span class="font-mono text-[10px] text-[#A1A1AA]">${escapeHtml(a.status)} | ${Number(a.today_completed || 0)} today</span>
                             </div>
                             <p class="mt-1 text-[11px] text-[#CBD5E1]">${taskLine}</p>
+                            ${barHtml}
                         </div>
                     `;
                 }).join('');
                 inspectorBody.innerHTML = `<div class="space-y-2">${rows}</div>`;
+                inspector.classList.remove('hidden');
+            }
+
+            function renderTeamChatDrawer() {
+                inspectorEyebrow.textContent = 'Live Team Progress & Conversations';
+                inspectorTitle.textContent = 'Team Chat & Progress';
+                const projectsHtml = (state.projects || []).slice(0, 3).map((p) => `
+                    <a href="${escapeHtml(p.url)}" class="block rounded-lg border border-[#272A34] bg-[#121318] p-2.5 hover:border-[#FB923C]">
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                            <span class="font-bold text-[#F4F4F5] truncate">${escapeHtml(p.code)} · ${escapeHtml(p.name)}</span>
+                            <span class="shrink-0 font-mono text-[10px] text-[#FB923C]">${Number(p.progress_pct || 0)}%</span>
+                        </div>
+                        <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#272A34]">
+                            <div class="h-full rounded-full bg-[#4ADE80]" style="width:${Number(p.progress_pct || 0)}%"></div>
+                        </div>
+                        <p class="mt-1 font-mono text-[10px] text-[#A1A1AA]">Phase ${p.phase}/13 · ${p.completed_tasks}/${p.total_tasks} tasks · ${Number(p.progress_pct || 0) >= 100 ? 'Complete' : 'ETA ~' + escapeHtml(p.eta_label || '-')}</p>
+                    </a>
+                `).join('') || '<p class="text-xs text-[#A1A1AA]">No projects yet.</p>';
+
+                const chatHtml = (state.recent_handoffs || []).map((m) => `
+                    <div class="rounded-lg border border-[#272A34] bg-[#121318] p-2.5 text-xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-[#F4F4F5]">${escapeHtml(m.from_name || m.from_slug)} &rarr; ${escapeHtml(m.to_name || m.to_slug)}</span>
+                            <span class="shrink-0 rounded bg-[#1E2028] px-1.5 py-0.5 font-mono text-[9px] text-[#93C5FD]">${m.location === 'garden' ? 'Garden' : 'Meeting Room'}</span>
+                        </div>
+                        <p class="mt-1 text-[11px] leading-relaxed text-[#CBD5E1]">${escapeHtml(m.message || m.event_type)}</p>
+                        <p class="mt-1 font-mono text-[9.5px] text-[#A1A1AA]">${escapeHtml(m.project_code || '')} · ${escapeHtml(m.time_ago || '')}</p>
+                    </div>
+                `).join('') || '<p class="text-xs text-[#A1A1AA]">No inter-agent messages yet.</p>';
+
+                inspectorBody.innerHTML = `
+                    <div class="space-y-2">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA]">Project Progress &amp; ETA</p>
+                        ${projectsHtml}
+                    </div>
+                    <div class="mt-4 space-y-2 border-t border-[#272A34] pt-3">
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-[#A1A1AA]">What Agents Are Discussing</p>
+                        ${chatHtml}
+                    </div>
+                `;
                 inspector.classList.remove('hidden');
             }
 
@@ -501,6 +557,7 @@
             });
             mode2dBtn.addEventListener('click', () => setMode('2d'));
 
+            document.getElementById('team-chat-btn').addEventListener('click', renderTeamChatDrawer);
             document.getElementById('status-update-btn').addEventListener('click', renderStatusUpdateDrawer);
             document.getElementById('inspector-close-btn').addEventListener('click', () => inspector.classList.add('hidden'));
             document.addEventListener('keydown', (e) => {

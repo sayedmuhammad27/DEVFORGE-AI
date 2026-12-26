@@ -5,23 +5,23 @@ export function buildOfficeEnvironment() {
     const group = new THREE.Group();
     group.name = 'office_environment';
 
-    const baseGeo = new THREE.BoxGeometry(FLOOR_WIDTH + 2.0, 1.4, FLOOR_DEPTH + 2.0);
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x0e1017, roughness: 0.88, metalness: 0.14 });
+    const baseGeo = new THREE.BoxGeometry(FLOOR_WIDTH + 2.2, 1.5, FLOOR_DEPTH + 2.2);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x0c0e14, roughness: 0.88, metalness: 0.16 });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.set(0, -0.84, FLOOR_CENTER_Z);
+    baseMesh.position.set(0, -0.89, FLOOR_CENTER_Z);
     baseMesh.receiveShadow = true;
     group.add(baseMesh);
 
     const floorGeo = new THREE.BoxGeometry(FLOOR_WIDTH, 0.25, FLOOR_DEPTH);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x171b24, roughness: 0.84, metalness: 0.08 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x171c26, roughness: 0.72, metalness: 0.12 });
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.position.set(0, -0.125, FLOOR_CENTER_Z);
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Wide, clearly marked corridor walkways matching SpatialLayout CORRIDOR_ZS so the office feels airy & legible.
-    const corridorMat = new THREE.MeshStandardMaterial({ color: 0x11141c, roughness: 0.92, metalness: 0.05 });
-    const laneLineMat = new THREE.MeshBasicMaterial({ color: 0x262b38 });
+    // Wide lined corridor strips matching SpatialLayout CORRIDOR_ZS.
+    const corridorMat = new THREE.MeshStandardMaterial({ color: 0x11151e, roughness: 0.85, metalness: 0.08 });
+    const laneLineMat = new THREE.MeshBasicMaterial({ color: 0x262d3d });
     for (const cz of CORRIDOR_ZS) {
         const strip = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH - 4.0, 0.025, 3.0), corridorMat);
         strip.position.set(0, 0.013, cz);
@@ -38,7 +38,6 @@ export function buildOfficeEnvironment() {
         group.add(edgeB);
     }
 
-    // Perimeter vertical avenues at x = ±27.2.
     for (const ax of [-27.2, 27.2]) {
         const aisle = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.025, FLOOR_DEPTH - 6.0), corridorMat);
         aisle.position.set(ax, 0.012, FLOOR_CENTER_Z);
@@ -46,179 +45,352 @@ export function buildOfficeEnvironment() {
         group.add(aisle);
     }
 
-    // Subtle zone rugs under each department for instant visual readability.
+    // Department rugs & recreation/garden zone pads.
     const zonePads = [
-        { x: -14.1, z: -15.5, w: 17.6, d: 6.4, color: 0x212636 }, // Executive
-        { x: 14.1, z: -15.5, w: 17.6, d: 6.4, color: 0x1c2436 },  // Planning
-        { x: -18.8, z: -4.2, w: 7.4, d: 6.4, color: 0x271f33 },   // Creative
-        { x: 18.8, z: -4.2, w: 7.4, d: 6.4, color: 0x212631 },    // DevOps
-        { x: -13.2, z: 18.2, w: 25.0, d: 6.4, color: 0x1c2534 },  // Engineering
-        { x: 13.2, z: 18.2, w: 25.0, d: 6.4, color: 0x1a2a28 },   // Quality
-        { x: 0.0, z: 28.0, w: 8.2, d: 6.2, color: 0x2d2316 },     // Front Office CRM
-        { x: -17.6, z: 28.5, w: 11.4, d: 6.4, color: 0x1f2825 },  // Coffee Corner
-        { x: 17.6, z: 28.5, w: 13.6, d: 6.4, color: 0x292024 },   // Lounge & Ping-Pong
+        { x: -14.1, z: -15.5, w: 17.6, d: 6.4, color: 0x212738 },
+        { x: 14.1, z: -15.5, w: 17.6, d: 6.4, color: 0x1c2538 },
+        { x: -18.8, z: -4.2, w: 7.4, d: 6.4, color: 0x281f36 },
+        { x: 18.8, z: -4.2, w: 7.4, d: 6.4, color: 0x212733 },
+        { x: -13.2, z: 18.2, w: 25.0, d: 6.4, color: 0x1c2636 },
+        { x: 13.2, z: 18.2, w: 25.0, d: 6.4, color: 0x1a2b29 },
+        { x: 0.0, z: 28.2, w: 8.4, d: 6.2, color: 0x2f2416 },     // CRM Front Office
+        { x: -23.5, z: 28.5, w: 12.2, d: 6.6, color: 0x222926 },  // Coffee Corner
+        { x: -12.0, z: 28.8, w: 7.4, d: 6.4, color: 0x201c2f },   // PlayStation Gaming Lounge
+        { x: 12.2, z: 28.6, w: 7.4, d: 6.4, color: 0x192c25 },    // Billiard Lounge
+        { x: 19.6, z: 28.6, w: 6.8, d: 6.4, color: 0x25232f },    // Ping-Pong Bay
+        { x: 28.0, z: 28.6, w: 9.8, d: 7.0, color: 0x1f3a29 },    // Outdoor Zen Garden Lawn!
     ];
     for (const pad of zonePads) {
         const mesh = new THREE.Mesh(
-            new THREE.BoxGeometry(pad.w, 0.036, pad.d),
-            new THREE.MeshStandardMaterial({ color: pad.color, roughness: 0.9, metalness: 0.06 })
+            new THREE.BoxGeometry(pad.w, 0.04, pad.d),
+            new THREE.MeshStandardMaterial({ color: pad.color, roughness: pad.color === 0x1f3a29 ? 0.95 : 0.86, metalness: 0.05 })
         );
-        mesh.position.set(pad.x, 0.018, pad.z);
+        mesh.position.set(pad.x, 0.02, pad.z);
         mesh.receiveShadow = true;
         group.add(mesh);
     }
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x232836, roughness: 0.74, metalness: 0.16 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45, metalness: 0.25 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.65 });
-    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.45, metalness: 0.5 });
-    const walnutMat = new THREE.MeshStandardMaterial({ color: 0x57453a, roughness: 0.55 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x232938, roughness: 0.68, metalness: 0.2 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42, metalness: 0.3 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.28, metalness: 0.78 });
+    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x151821, roughness: 0.4, metalness: 0.58 });
+    const walnutMat = new THREE.MeshStandardMaterial({ color: 0x5c4639, roughness: 0.5 });
     const terracottaMat = new THREE.MeshStandardMaterial({ color: 0x9a4a35, roughness: 0.78 });
-    const tealMat = new THREE.MeshStandardMaterial({ color: 0x2f5d62, roughness: 0.68 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, roughness: 0.15, metalness: 0.35 });
+    const tealMat = new THREE.MeshStandardMaterial({ color: 0x2f6a70, roughness: 0.6 });
+    const feltGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.45 });
 
     const backZ = FLOOR_CENTER_Z - FLOOR_DEPTH / 2;
     const leftX = -FLOOR_WIDTH / 2;
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH, 3.2, 0.4), wallMat);
-    backWall.position.set(0, 1.6, backZ + 0.2);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH, 3.3, 0.42), wallMat);
+    backWall.position.set(0, 1.65, backZ + 0.21);
     backWall.castShadow = true;
     backWall.receiveShadow = true;
     group.add(backWall);
 
-    const backTrim = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH, 0.14, 0.48), trimMat);
-    backTrim.position.set(0, 3.22, backZ + 0.2);
+    const backTrim = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_WIDTH, 0.14, 0.5), trimMat);
+    backTrim.position.set(0, 3.32, backZ + 0.21);
     group.add(backTrim);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.2, FLOOR_DEPTH), wallMat);
-    leftWall.position.set(leftX + 0.2, 1.6, FLOOR_CENTER_Z);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.3, FLOOR_DEPTH), wallMat);
+    leftWall.position.set(leftX + 0.21, 1.65, FLOOR_CENTER_Z);
     leftWall.castShadow = true;
     leftWall.receiveShadow = true;
     group.add(leftWall);
 
-    const leftTrim = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, FLOOR_DEPTH), trimMat);
-    leftTrim.position.set(leftX + 0.2, 3.22, FLOOR_CENTER_Z);
+    const leftTrim = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, FLOOR_DEPTH), trimMat);
+    leftTrim.position.set(leftX + 0.21, 3.32, FLOOR_CENTER_Z);
     group.add(leftTrim);
 
-    // Framed studio art posters along the back wall.
+    // Subtle glowing linear architectural sconce lights along back wall.
     const posterPalette = [0xfb923c, 0x38bdf8, 0x4ade80, 0xa78bfa];
     for (let i = 0; i < 4; i++) {
         const px = -21.0 + i * 14.0;
-        const pFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.45, 0.1), darkMetalMat);
-        pFrame.position.set(px, 2.0, backZ + 0.46);
+        const pFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 0.1), darkMetalMat);
+        pFrame.position.set(px, 2.05, backZ + 0.48);
         group.add(pFrame);
-        const pArt = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.15), new THREE.MeshBasicMaterial({ color: posterPalette[i % posterPalette.length] }));
-        pArt.position.set(px, 2.0, backZ + 0.52);
+        const pArt = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.05, 1.2),
+            new THREE.MeshBasicMaterial({ color: posterPalette[i % posterPalette.length] })
+        );
+        pArt.position.set(px, 2.05, backZ + 0.54);
         group.add(pArt);
     }
 
-    // Lobby Lift / Elevator core on the left wall near z = 28.0.
-    const liftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.95, 2.8), darkMetalMat);
-    liftFrame.position.set(leftX + 0.55, 1.48, 28.0);
+    // Lobby Lift / Elevator core on far-left wall.
+    const liftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.0, 2.9), darkMetalMat);
+    liftFrame.position.set(leftX + 0.55, 1.5, 28.2);
     liftFrame.castShadow = true;
     group.add(liftFrame);
-    for (const dz of [-0.58, 0.58]) {
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.5, 1.1), steelMat);
-        door.position.set(leftX + 0.86, 1.25, 28.0 + dz);
+    for (const dz of [-0.6, 0.6]) {
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.55, 1.12), steelMat);
+        door.position.set(leftX + 0.86, 1.28, 28.2 + dz);
         group.add(door);
     }
     const liftDisplay = new THREE.Mesh(
         new THREE.BoxGeometry(0.1, 0.28, 1.1),
-        new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xfb923c, emissiveIntensity: 0.95 })
+        new THREE.MeshStandardMaterial({ color: 0xfb923c, emissive: 0xfb923c, emissiveIntensity: 1.0 })
     );
-    liftDisplay.position.set(leftX + 0.86, 2.72, 28.0);
+    liftDisplay.position.set(leftX + 0.86, 2.75, 28.2);
     group.add(liftDisplay);
 
     // Double glass entrance doors.
-    const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.3, 3.2), glassMat);
-    doorGlass.position.set(leftX + 0.45, 1.15, 21.6);
+    const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.35, 3.2), glassMat);
+    doorGlass.position.set(leftX + 0.45, 1.18, 21.6);
     group.add(doorGlass);
     const doorRug = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 3.2), new THREE.MeshStandardMaterial({ color: 0x2b313f, roughness: 0.95 }));
     doorRug.position.set(leftX + 1.5, 0.03, 21.6);
     group.add(doorRug);
 
-    // Coffee Bar / Canteen (x = -17.5, z = 29.6).
-    const counter = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, 1.2), walnutMat);
-    counter.position.set(-17.5, 0.5, 29.6);
+    // === COFFEE CORNER (x = -23.5, z = 29.8) ===
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.0, 1.2), walnutMat);
+    counter.position.set(-23.5, 0.5, 29.8);
     counter.castShadow = true;
     counter.receiveShadow = true;
     group.add(counter);
 
-    const espresso = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.62, 0.6), steelMat);
-    espresso.position.set(-18.4, 1.31, 29.6);
+    const espresso = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.64, 0.6), steelMat);
+    espresso.position.set(-24.5, 1.32, 29.8);
     espresso.castShadow = true;
     group.add(espresso);
 
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35 }));
-    cup.position.set(-16.9, 1.09, 29.5);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25 }));
+    cup.position.set(-22.8, 1.09, 29.7);
     group.add(cup);
 
-    // Water cooler.
     const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.18, 0.62), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
-    coolerBase.position.set(-22.8, 0.59, 27.6);
+    coolerBase.position.set(-28.4, 0.59, 27.6);
     coolerBase.castShadow = true;
     group.add(coolerBase);
-    const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.58, 14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, roughness: 0.15 }));
-    jug.position.set(-22.8, 1.46, 27.6);
+    const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.58, 14), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.68, roughness: 0.1 }));
+    jug.position.set(-28.4, 1.46, 27.6);
     group.add(jug);
 
-    // Café table + 2 teal stools.
-    const cafeTable = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.09, 18), walnutMat);
-    cafeTable.position.set(-14.2, 0.74, 28.0);
+    const cafeTable = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.09, 18), walnutMat);
+    cafeTable.position.set(-19.2, 0.74, 28.4);
     cafeTable.castShadow = true;
     group.add(cafeTable);
     const cafeLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 0.72, 10), darkMetalMat);
-    cafeLeg.position.set(-14.2, 0.36, 28.0);
+    cafeLeg.position.set(-19.2, 0.36, 28.4);
     group.add(cafeLeg);
-    for (const sx of [-15.1, -13.3]) {
+    for (const sx of [-20.1, -18.3]) {
         const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 0.46, 12), tealMat);
-        stool.position.set(sx, 0.23, 28.0);
+        stool.position.set(sx, 0.23, 28.4);
         stool.castShadow = true;
         group.add(stool);
     }
 
-    // Waiting Lounge terracotta sofa + low table (x = 13.8, z = 29.0).
-    const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.48, 1.1), terracottaMat);
-    sofaSeat.position.set(13.8, 0.28, 29.6);
-    sofaSeat.castShadow = true;
-    group.add(sofaSeat);
-    const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.62, 0.3), terracottaMat);
-    sofaBack.position.set(13.8, 0.74, 30.05);
-    sofaBack.castShadow = true;
-    group.add(sofaBack);
-    const loungeTable = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.4, 0.85), walnutMat);
-    loungeTable.position.set(13.8, 0.22, 28.1);
-    loungeTable.castShadow = true;
-    group.add(loungeTable);
+    // === PLAYSTATION / GAMING LOUNGE (x = -12.0, z = 29.8) ===
+    const tvStand = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 0.78), darkMetalMat);
+    tvStand.position.set(-12.0, 0.28, 30.8);
+    tvStand.castShadow = true;
+    group.add(tvStand);
 
-    // Ping-pong table in the front-right lounge (x = 21.0, z = 28.5).
+    const tvFrame = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.55, 0.1), darkMetalMat);
+    tvFrame.position.set(-12.0, 1.45, 30.95);
+    tvFrame.castShadow = true;
+    group.add(tvFrame);
+    const tvScreenMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x6366f1,
+        emissiveIntensity: 0.9,
+        roughness: 0.15,
+    });
+    const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 1.32), tvScreenMat);
+    tvScreen.rotation.y = Math.PI;
+    tvScreen.position.set(-12.0, 1.45, 30.89);
+    group.add(tvScreen);
+
+    // White PlayStation-style console tower + blue LED strip.
+    const psBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.62, 0.42), new THREE.MeshStandardMaterial({ color: 0xf4f4f5, roughness: 0.28 }));
+    psBody.position.set(-10.7, 0.85, 30.65);
+    group.add(psBody);
+    const psLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.04), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+    psLed.position.set(-10.7, 0.86, 30.43);
+    group.add(psLed);
+
+    // Gaming sofa facing the TV (+Z).
+    const gameSofa = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.46, 1.05), terracottaMat);
+    gameSofa.position.set(-12.0, 0.26, 27.6);
+    gameSofa.castShadow = true;
+    group.add(gameSofa);
+    const gameSofaBack = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.56, 0.24), terracottaMat);
+    gameSofaBack.position.set(-12.0, 0.66, 27.15);
+    gameSofaBack.castShadow = true;
+    group.add(gameSofaBack);
+
+    // === BILLIARD / POOL TABLE (x = +12.2, z = 28.8) ===
+    const poolFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.34, 2.05), walnutMat);
+    poolFrame.position.set(12.2, 0.72, 28.8);
+    poolFrame.castShadow = true;
+    group.add(poolFrame);
+    const poolFelt = new THREE.Mesh(new THREE.BoxGeometry(3.18, 0.06, 1.65), feltGreenMat);
+    poolFelt.position.set(12.2, 0.9, 28.8);
+    poolFelt.receiveShadow = true;
+    group.add(poolFelt);
+    for (const [lx, lz] of [[10.75, 28.05], [13.65, 28.05], [10.75, 29.55], [13.65, 29.55]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.18), darkMetalMat);
+        leg.position.set(lx, 0.33, lz);
+        leg.castShadow = true;
+        group.add(leg);
+    }
+    // Pool ball triangle + 2 cue sticks.
+    const ballColors = [0xfef08a, 0xef4444, 0x3b82f6, 0xf97316, 0x111827, 0x22c55e];
+    for (let i = 0; i < 6; i++) {
+        const row = i < 1 ? 0 : (i < 3 ? 1 : 2);
+        const col = i === 0 ? 0 : (i < 3 ? i - 1.5 : i - 4);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 10), new THREE.MeshStandardMaterial({ color: ballColors[i], roughness: 0.15 }));
+        ball.position.set(12.9 + row * 0.12, 0.98, 28.8 + col * 0.14);
+        group.add(ball);
+    }
+    const cueBall = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12 }));
+    cueBall.position.set(11.35, 0.98, 28.8);
+    group.add(cueBall);
+    const cueStick = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.032, 2.0, 8), new THREE.MeshStandardMaterial({ color: 0xd6b084, roughness: 0.45 }));
+    cueStick.rotation.z = Math.PI / 2;
+    cueStick.rotation.y = 0.08;
+    cueStick.position.set(11.6, 0.97, 29.75);
+    group.add(cueStick);
+
+    // === PING-PONG TABLE + ANIMATED BALL (x = +19.6, z = 28.6) ===
     const pingTop = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.12, 1.75), tealMat);
-    pingTop.position.set(21.0, 0.78, 28.6);
+    pingTop.position.set(19.6, 0.78, 28.6);
     pingTop.castShadow = true;
     pingTop.receiveShadow = true;
     group.add(pingTop);
+    const pingLine = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.04), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    pingLine.rotation.x = -Math.PI / 2;
+    pingLine.position.set(19.6, 0.845, 28.6);
+    group.add(pingLine);
     const net = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 1.78), new THREE.MeshStandardMaterial({ color: 0xf4f4f5, roughness: 0.7 }));
-    net.position.set(21.0, 0.94, 28.6);
+    net.position.set(19.6, 0.94, 28.6);
     group.add(net);
-    for (const lx of [19.8, 22.2]) {
+    for (const lx of [18.4, 20.8]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.76, 1.4), darkMetalMat);
         leg.position.set(lx, 0.38, 28.6);
         leg.castShadow = true;
         group.add(leg);
     }
+    const pingBall = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    pingBall.position.set(19.6, 1.05, 28.6);
+    group.add(pingBall);
 
-    // Corner decorative plants placed strictly outside walkways.
-    const plantCoords = [
-        [-25.5, -19.5], [25.5, -19.5],
-        [-25.5, 31.2], [25.5, 31.2],
-        [-4.7, -15.5], [4.7, -15.5],
-        [-8.0, 28.5], [8.0, 28.5],
-    ];
-    for (const [px, pz] of plantCoords) {
+    // === OUTDOOR ZEN GARDEN / COURTYARD TERRACE (x = +28.0, z = 28.6) ===
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+    for (let i = 0; i < 4; i++) {
+        const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.06, 8), stoneMat);
+        stone.position.set(25.2 + i * 1.45, 0.055, 26.2 + (i % 2) * 0.28);
+        group.add(stone);
+    }
+    // Glowing Zen water pond with animated ripple ring.
+    const pondRim = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.85, 0.14, 20), stoneMat);
+    pondRim.position.set(28.4, 0.07, 29.5);
+    pondRim.receiveShadow = true;
+    group.add(pondRim);
+    const pondWater = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.52, 1.52, 0.16, 20),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.38, roughness: 0.08, metalness: 0.45 })
+    );
+    pondWater.position.set(28.4, 0.08, 29.5);
+    group.add(pondWater);
+    const pondRippleMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+    const pondRipple = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.44, 24), pondRippleMat);
+    pondRipple.rotation.x = -Math.PI / 2;
+    pondRipple.position.set(28.4, 0.17, 29.5);
+    group.add(pondRipple);
+
+    // Garden wooden bench + warm bollard lamps.
+    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.65), walnutMat);
+    benchSeat.position.set(27.8, 0.44, 26.8);
+    benchSeat.castShadow = true;
+    group.add(benchSeat);
+    for (const bx of [26.95, 28.65]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.56), darkMetalMat);
+        leg.position.set(bx, 0.22, 26.8);
+        group.add(leg);
+    }
+    for (const [lx, lz] of [[24.4, 30.8], [31.5, 26.2]]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.85, 8), darkMetalMat);
+        post.position.set(lx, 0.42, lz);
+        group.add(post);
+        const bulb = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.1, 0.1, 0.18, 10),
+            new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfb923c, emissiveIntensity: 1.4 })
+        );
+        bulb.position.set(lx, 0.92, lz);
+        group.add(bulb);
+    }
+
+    // Trees inside the Zen Garden + subtle corner plants outside all walkways.
+    const treeCoords = [[31.4, 30.2, 1.15], [25.0, 30.4, 0.92], [30.8, 26.6, 0.82]];
+    for (const [tx, tz, sc] of treeCoords) {
+        group.add(createGardenTree(tx, tz, sc));
+    }
+
+    // Decorative overhead warm pendant fixtures over Billiard Table, Coffee Bar, and Meeting Room.
+    for (const [px, pz, color] of [[12.2, 28.8, 0xfef3c7], [-23.5, 29.8, 0xfde68a], [0, -4.2, 0xfef9c3]]) {
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.2, 6), darkMetalMat);
+        cord.position.set(px, 4.1, pz);
+        group.add(cord);
+        const shade = new THREE.Mesh(
+            new THREE.ConeGeometry(0.55, 0.34, 14, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, side: THREE.DoubleSide, roughness: 0.4, metalness: 0.6 })
+        );
+        shade.position.set(px, 3.45, pz);
+        group.add(shade);
+        const bulb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14, 10, 10),
+            new THREE.MeshBasicMaterial({ color })
+        );
+        bulb.position.set(px, 3.3, pz);
+        group.add(bulb);
+    }
+
+    for (const [px, pz] of [[-25.5, -19.5], [25.5, -19.5], [-30.0, 31.2], [-6.8, 28.8], [6.8, 28.8]]) {
         group.add(createPlant(px, pz));
     }
 
+    group.userData = {
+        pingBall,
+        pondRipple,
+        tvScreenMat,
+    };
+
     return group;
+}
+
+function createGardenTree(x, z, scale = 1.0) {
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14 * scale, 0.2 * scale, 1.3 * scale, 8),
+        new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 })
+    );
+    trunk.position.y = 0.65 * scale;
+    trunk.castShadow = true;
+    tree.add(trunk);
+
+    const canopy1 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.75 * scale, 0),
+        new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85 })
+    );
+    canopy1.position.y = 1.65 * scale;
+    canopy1.castShadow = true;
+    tree.add(canopy1);
+
+    const canopy2 = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.52 * scale, 0),
+        new THREE.MeshStandardMaterial({ color: 0x40916c, roughness: 0.82 })
+    );
+    canopy2.position.set(0.22 * scale, 2.15 * scale, -0.15 * scale);
+    canopy2.castShadow = true;
+    tree.add(canopy2);
+
+    tree.position.set(x, 0, z);
+    return tree;
 }
 
 function createPlant(x, z) {

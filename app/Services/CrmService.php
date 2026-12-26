@@ -96,7 +96,7 @@ class CrmService
                 ->exists();
             $hasWaitingProject = Project::query()->where('awaiting_director_input', true)->exists();
             $isShortStatusOrContinue = (bool) preg_match('/^(lanjut|lanjutkan|gas|teruskan|jalan|continue|next|resume|proceed)\b[.!]*$/i', mb_strtolower($trimmed))
-                || (bool) preg_match('/(lagi ngapain|sedang kerja apa|status tim|what are (the )?agents doing|who is working)/i', mb_strtolower($trimmed));
+                || (bool) preg_match('/\b(progres|progress|sampai mana|sudah selesai|gimana kabar|status|update|lagi ngapain|sedang ngapain|sedang kerja|kerja apa|siapa yang aktif|lagi kerja|what are (the )?agents doing|who is working|current work)\b/i', mb_strtolower($trimmed));
 
             if ($hasPendingApproval || $hasWaitingProject || $isShortStatusOrContinue) {
                 $handled = $this->workflow->handleNaturalReply($director, $chatId, $trimmed, $lang);
@@ -426,7 +426,15 @@ class CrmService
         }
 
         // Graceful fallback when a small local model returns plain natural prose instead of strict JSON.
-        $fallbackReply = trim(preg_replace('/^```[a-z]*\s*|\s*```$/i', '', $clean) ?? $clean);
+        // Strip echoed transcript lines (e.g. "CUSTOMER: ... / CRM: ...") that 3B models sometimes mimic.
+        $cleanedLines = [];
+        foreach (preg_split('/\r?\n/', $clean) ?: [] as $ln) {
+            if (preg_match('/^\s*(CUSTOMER|CRM|SYSTEM)\s*:/i', $ln)) {
+                continue;
+            }
+            $cleanedLines[] = $ln;
+        }
+        $fallbackReply = trim(preg_replace('/^```[a-z]*\s*|\s*```$/i', '', implode("\n", $cleanedLines)) ?? '');
         if ($fallbackReply === '') {
             $fallbackReply = $lang === 'id'
                 ? 'Halo! Boleh ceritakan sedikit tentang kebutuhan atau proyek yang ingin Anda diskusikan?'

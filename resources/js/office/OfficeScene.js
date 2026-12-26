@@ -9,7 +9,7 @@ import { buildSharedFacility, updateDesignBoardSketch } from './SharedFacility.j
 import { InteractionManager } from './InteractionManager.js';
 import { StatusAnimator } from './StatusAnimator.js';
 import { buildCorridorPath } from './Waypoints.js';
-import { DESIGN_BOARD_DOCK, MEETING_CENTER as MC, SERVER_DOCKS as SD } from './SpatialLayout.js';
+import { DESIGN_BOARD_DOCK, GARDEN_CHAT_SPOTS, MEETING_CENTER as MC, SERVER_DOCKS as SD } from './SpatialLayout.js';
 
 const MEETING_CENTER = new THREE.Vector3(MC.x, 0, MC.z);
 const SERVER_DOCKS = SD.map((p) => new THREE.Vector3(p.x, 0, p.z));
@@ -52,7 +52,7 @@ export class OfficeScene {
         this.renderer.setSize(width, height);
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.05;
+        this.renderer.toneMappingExposure = 1.12;
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -71,8 +71,9 @@ export class OfficeScene {
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x09090b);
 
-        setupOfficeLighting(this.scene);
-        this.scene.add(buildOfficeEnvironment());
+        setupOfficeLighting(this.scene, this.renderer);
+        this.envGroup = buildOfficeEnvironment();
+        this.scene.add(this.envGroup);
 
         // Two pooled real PointLights snapped dynamically to the top active working rooms for bounce lighting.
         for (let i = 0; i < 2; i++) {
@@ -254,6 +255,9 @@ export class OfficeScene {
                 nextZ = DESIGN_BOARD_POS.z;
                 nextYaw = Math.PI;
                 ch.userData.subLabel.textContent = 'Sketching';
+            } else if (['WORKING', 'THINKING', 'REVIEWING'].includes(agent.status)) {
+                const etaPart = agent.is_over_avg ? `${agent.elapsed_seconds}s` : `~${agent.eta_label}`;
+                ch.userData.subLabel.textContent = `${agent.status_label || agent.status} · ${agent.progress_pct || 0}% · ETA ${etaPart}`;
             } else {
                 ch.userData.subLabel.textContent = agent.today_completed > 0
                     ? `${agent.status_label || agent.status} · ${agent.today_completed} today`
@@ -315,23 +319,53 @@ export class OfficeScene {
         }
         this.assignTargets(nextState, true);
 
-        // Trigger real corridor Handoff Ticket Walk when a fresh agent-to-agent message arrives.
+        // Trigger real pair-gathering walk to Garden or Meeting Room when a fresh inter-agent message arrives.
         for (const h of nextState.recent_handoffs || []) {
             if (this.seenHandoffIds.has(h.id)) continue;
             this.seenHandoffIds.add(h.id);
             const sender = this.characters.get(h.from_slug);
-            const receiver = this.workstations.get(h.to_slug);
-            if (!sender || !receiver || sender.userData.handoff) continue;
-            const dest = receiver.userData.homeWorldPos;
-            sender.userData.idleState = null;
-            sender.userData.handoff = {
-                phase: 'delivering',
-                toSlug: h.to_slug,
-                colorHex: HANDOFF_COLORS[h.event_type] ?? 0xfb923c,
-                label: h.project_code ? `Handoff ${h.project_code}` : 'Handoff',
-            };
-            sender.userData.path = buildCorridorPath(sender.position, { x: dest.x, z: dest.z });
-            sender.userData.finalTarget = { x: dest.x, z: dest.z, yaw: receiver.userData.homeYaw };
+            const receiver = this.characters.get(h.to_slug);
+            const receiverWs = this.workstations.get(h.to_slug);
+            if (!sender || !receiverWs || sender.userData.handoff) continue;
+
+            const snippet = (h.message || h.event_type || 'Syncing').slice(0, 42);
+            const useGarden = h.location === 'garden' && receiver && !receiver.userData.handoff && receiver.userData.status !== 'OFFLINE';
+
+            if (useGarden) {
+                const spotA = GARDEN_CHAT_SPOTS[0];
+                const spotB = GARDEN_CHAT_SPOTS[1];
+                sender.userData.idleState = null;
+                receiver.userData.idleState = null;
+                sender.userData.handoff = {
+                    phase: 'delivering',
+                    toSlug: h.to_slug,
+                    colorHex: HANDOFF_COLORS[h.event_type] ?? 0x38bdf8,
+                    label: snippet,
+                    meetAtGarden: true,
+                };
+                receiver.userData.handoff = {
+                    phase: 'delivering',
+                    toSlug: h.from_slug,
+                    colorHex: HANDOFF_COLORS[h.event_type] ?? 0x38bdf8,
+                    label: `Listening: ${h.from_name || h.from_slug}`,
+                    meetAtGarden: true,
+                };
+                sender.userData.path = buildCorridorPath(sender.position, spotA);
+                sender.userData.finalTarget = { x: spotA.x, z: spotA.z, yaw: spotA.yaw };
+                receiver.userData.path = buildCorridorPath(receiver.position, spotB);
+                receiver.userData.finalTarget = { x: spotB.x, z: spotB.z, yaw: spotB.yaw };
+            } else {
+                const dest = receiverWs.userData.homeWorldPos;
+                sender.userData.idleState = null;
+                sender.userData.handoff = {
+                    phase: 'delivering',
+                    toSlug: h.to_slug,
+                    colorHex: HANDOFF_COLORS[h.event_type] ?? 0xfb923c,
+                    label: snippet,
+                };
+                sender.userData.path = buildCorridorPath(sender.position, { x: dest.x, z: dest.z });
+                sender.userData.finalTarget = { x: dest.x, z: dest.z, yaw: receiverWs.userData.homeYaw };
+            }
             break;
         }
 
@@ -406,7 +440,7 @@ export class OfficeScene {
         this.lastElapsed = elapsed;
 
         this.officeCamera.update(now);
-        this.animator.tick(this.characters, this.workstations, this.facilities, elapsed, delta);
+        this.animator.tick(this.characters, this.workstations, this.facilities, elapsed, delta, this.envGroup);
         this.renderer.render(this.scene, this.officeCamera.camera);
         this.labelRenderer.render(this.scene, this.officeCamera.camera);
     }
