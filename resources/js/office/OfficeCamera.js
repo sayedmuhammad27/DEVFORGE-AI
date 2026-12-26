@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 export class OfficeCamera {
     constructor(width, height, domElement) {
-        this.frustumSize = 31;
+        this.frustumSize = 44;
         this.aspect = Math.max(width / Math.max(height, 1), 0.4);
         this.camera = new THREE.OrthographicCamera(
             (-this.frustumSize * this.aspect) / 2,
@@ -11,12 +11,12 @@ export class OfficeCamera {
             this.frustumSize / 2,
             -this.frustumSize / 2,
             0.1,
-            180
+            240
         );
 
-        this.defaultPosition = new THREE.Vector3(31, 27, 37);
-        this.defaultTarget = new THREE.Vector3(0, 0.6, 2.8);
-        this.defaultZoom = 0.88;
+        this.defaultPosition = new THREE.Vector3(44, 38, 52);
+        this.defaultTarget = new THREE.Vector3(0, 0.8, 5.2);
+        this.defaultZoom = 0.86;
         this.camera.position.copy(this.defaultPosition);
         this.camera.zoom = this.defaultZoom;
         this.camera.updateProjectionMatrix();
@@ -25,8 +25,8 @@ export class OfficeCamera {
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.08;
         this.controls.target.copy(this.defaultTarget);
-        this.controls.minZoom = 0.58;
-        this.controls.maxZoom = 2.8;
+        this.controls.minZoom = 0.5;
+        this.controls.maxZoom = 3.2;
         this.controls.maxPolarAngle = Math.PI / 2.25;
         this.controls.minPolarAngle = 0.22;
         this.controls.enablePan = true;
@@ -37,10 +37,10 @@ export class OfficeCamera {
 
     setPreset(name, reduceMotion = false) {
         const presets = {
-            overview: { pos: new THREE.Vector3(31, 27, 37), target: new THREE.Vector3(0, 0.6, 2.8), zoom: this.defaultZoom },
-            plan: { pos: new THREE.Vector3(0, 48, 3.0), target: new THREE.Vector3(0, 0, 2.8), zoom: 0.9 },
-            closeup: { pos: new THREE.Vector3(16, 15, 20), target: new THREE.Vector3(0, 0.8, 3.0), zoom: 1.48 },
-            lobby: { pos: new THREE.Vector3(15, 14, 33), target: new THREE.Vector3(0, 0.8, 16.5), zoom: 1.42 },
+            overview: { pos: new THREE.Vector3(44, 38, 52), target: new THREE.Vector3(0, 0.8, 5.2), zoom: this.defaultZoom },
+            plan: { pos: new THREE.Vector3(0, 68, 5.4), target: new THREE.Vector3(0, 0, 5.2), zoom: 0.86 },
+            closeup: { pos: new THREE.Vector3(20, 18, 28), target: new THREE.Vector3(0, 0.9, 9.0), zoom: 1.5 },
+            lobby: { pos: new THREE.Vector3(18, 16, 48), target: new THREE.Vector3(0, 0.8, 27.5), zoom: 1.48 },
         };
         const p = presets[name] || presets.overview;
 

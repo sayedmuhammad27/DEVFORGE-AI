@@ -174,7 +174,7 @@ class AutonomousWorkflowService
                 'Auto mode is on: send `continue` to execute the next step now, or keep the project page open for auto-stepping. Send `/active` anytime to see what each agent is working on.',
             ]));
 
-        $this->notify($targetChatId, $message);
+        $this->sendWorkPhoto($targetChatId, $project, $ceo, $intakeTask, 'AUTHORIZED', $summary, $message, $isId);
 
         return ['ok' => true, 'status' => 'planned', 'message' => $message];
     }
@@ -670,7 +670,7 @@ class AutonomousWorkflowService
                     : "Completed: {$agent->name} drafted an AI wireframe following UI UX Pro Max rules ({$task->code}).\n\n{$sketch->summary}")
                     .$sketchNote
                     .($nextLine !== '' ? "\n\n{$nextLine}" : '');
-                $this->notify($chatId, $msg);
+                $this->sendWorkPhoto($chatId, $project, $agent, $task, 'COMPLETED', $sketch->summary."\nComponents: ".implode(', ', $comps), $msg, $isId, [], $sketch);
 
                 return ['ok' => true, 'status' => 'completed', 'message' => $msg, 'task_code' => $task->code];
             }
@@ -737,6 +737,7 @@ class AutonomousWorkflowService
         }
 
         // Write real generated source files into agent-workspaces/_projects/<slug>/ and sync Git/GitHub.
+        $writtenFiles = [];
         $codeNote = '';
         if (in_array($agent->slug, ['database-engineer', 'backend-developer', 'frontend-developer'], true) && ! $isQuestionOnly) {
             $codeSvc = app(ProjectCodeService::class);
@@ -783,7 +784,7 @@ class AutonomousWorkflowService
             $this->orchestrator->logEvent($project, $task->phase, 'workflow.critical_blocker', 'critical', "{$agent->name} flagged blocker: {$blocker}", $agent, null, $task);
 
             $msg = $this->formatDirectorQuestion($project, $agent, "BLOCKER KRITIS: {$blocker}", $content, $isId);
-            $this->notify($chatId, $msg);
+            $this->sendWorkPhoto($chatId, $project, $agent, $task, 'BLOCKED', $content, $msg, $isId, $writtenFiles, $sketch ?? null);
 
             return ['ok' => true, 'status' => 'awaiting_input', 'message' => $msg, 'task_code' => $task->code];
         }
@@ -814,7 +815,7 @@ class AutonomousWorkflowService
             ])->save();
 
             $msg = $this->formatDirectorQuestion($project, $agent, $question, $content, $isId).$sketchNote;
-            $this->notify($chatId, $msg);
+            $this->sendWorkPhoto($chatId, $project, $agent, $task, 'NEEDS INPUT', $content, $msg, $isId, $writtenFiles, $sketch ?? null);
 
             return ['ok' => true, 'status' => 'awaiting_input', 'message' => $msg, 'task_code' => $task->code];
         }
@@ -856,7 +857,7 @@ class AutonomousWorkflowService
             .$repoNote
             ."\n\n{$nextLine}";
 
-        $this->notify($chatId, $msg);
+        $this->sendWorkPhoto($chatId, $project, $agent, $task, 'COMPLETED', $cleanBody !== '' ? $cleanBody : $content, $msg, $isId, $writtenFiles, $sketch ?? null);
 
         return ['ok' => true, 'status' => 'completed', 'message' => $msg, 'task_code' => $task->code];
     }
@@ -1137,6 +1138,46 @@ class AutonomousWorkflowService
                     ? 'Reply explicitly `approve production` (or `approve`) to authorize, or `reject` to hold. Ambiguous replies will never trigger execution.'
                     : 'Reply `approve` to authorize, `reject` to hold, or ask a question first.',
             ]);
+    }
+
+    /** @param array<int, string> $writtenFiles */
+    private function sendWorkPhoto(
+        ?string $chatId,
+        Project $project,
+        Agent $agent,
+        ?Task $task,
+        string $statusLabel,
+        string $bodyText,
+        string $captionText,
+        bool $isId,
+        array $writtenFiles = [],
+        ?DesignSketch $sketch = null,
+    ): void {
+        if (! $chatId) {
+            return;
+        }
+
+        $previewSvc = app(WorkPreviewImageService::class);
+        $tip = $previewSvc->buildReviewHint($agent->slug, $isId);
+        $img = $previewSvc->createDeliverableImage(
+            $project,
+            $agent,
+            $task,
+            $statusLabel,
+            $bodyText,
+            $tip,
+            $writtenFiles,
+            $sketch,
+        );
+
+        if ($img['path'] !== null) {
+            $sent = $this->messenger->sendPhoto($chatId, $img['path'], mb_substr($captionText, 0, 960));
+            if ($sent) {
+                return;
+            }
+        }
+
+        $this->messenger->send($chatId, $captionText);
     }
 
     private function notify(?string $chatId, string $text): void

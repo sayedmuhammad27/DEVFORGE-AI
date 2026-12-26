@@ -9,14 +9,11 @@ import { buildSharedFacility, updateDesignBoardSketch } from './SharedFacility.j
 import { InteractionManager } from './InteractionManager.js';
 import { StatusAnimator } from './StatusAnimator.js';
 import { buildCorridorPath } from './Waypoints.js';
+import { DESIGN_BOARD_DOCK, MEETING_CENTER as MC, SERVER_DOCKS as SD } from './SpatialLayout.js';
 
-const MEETING_CENTER = new THREE.Vector3(0, 0, -3);
-const SERVER_DOCKS = [
-    new THREE.Vector3(11.6, 0, 4.9),
-    new THREE.Vector3(13.0, 0, 4.9),
-    new THREE.Vector3(14.4, 0, 4.9),
-];
-const DESIGN_BOARD_POS = new THREE.Vector3(-6.5, 0, -2.25);
+const MEETING_CENTER = new THREE.Vector3(MC.x, 0, MC.z);
+const SERVER_DOCKS = SD.map((p) => new THREE.Vector3(p.x, 0, p.z));
+const DESIGN_BOARD_POS = new THREE.Vector3(DESIGN_BOARD_DOCK.x, 0, DESIGN_BOARD_DOCK.z);
 
 const HANDOFF_COLORS = {
     crm_brief_submission: 0xf59e0b,
@@ -64,6 +61,8 @@ export class OfficeScene {
         this.labelRenderer.domElement.style.position = 'absolute';
         this.labelRenderer.domElement.style.inset = '0';
         this.labelRenderer.domElement.style.pointerEvents = 'none';
+        this.labelRenderer.domElement.style.zIndex = '0';
+        this.labelRenderer.domElement.style.isolation = 'isolate';
 
         this.container.innerHTML = '';
         this.container.appendChild(this.renderer.domElement);
@@ -239,8 +238,8 @@ export class OfficeScene {
                 const idx = Math.max(0, meetingParticipants.findIndex((a) => a.slug === agent.slug));
                 const count = Math.max(1, meetingParticipants.length);
                 const angle = (idx / count) * Math.PI * 2;
-                nextX = MEETING_CENTER.x + Math.cos(angle) * 2.15;
-                nextZ = MEETING_CENTER.z + Math.sin(angle) * 1.65;
+                nextX = MEETING_CENTER.x + Math.cos(angle) * 2.45;
+                nextZ = MEETING_CENTER.z + Math.sin(angle) * 1.85;
                 nextYaw = Math.atan2(MEETING_CENTER.x - nextX, MEETING_CENTER.z - nextZ);
                 ch.userData.subLabel.textContent = 'In Meeting';
             } else if (agent.activity_location === 'server_room') {

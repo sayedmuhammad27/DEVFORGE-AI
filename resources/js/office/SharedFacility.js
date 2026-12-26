@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { getRoomLayout } from './SpatialLayout.js';
 
 function drawDesignBoardCanvas(canvas, sketch) {
     const ctx = canvas.getContext('2d');
@@ -64,9 +65,10 @@ function drawDesignBoardCanvas(canvas, sketch) {
 }
 
 export function buildSharedFacility(facility) {
+    const layout = getRoomLayout(facility.slug, facility.position);
     const group = new THREE.Group();
     group.name = `facility_${facility.slug}`;
-    group.position.set(facility.position.x, 0, facility.position.z);
+    group.position.set(layout.x, 0, layout.z);
 
     const accent = new THREE.Color(facility.accent_hex || '#fb923c');
     const panelMat = new THREE.MeshStandardMaterial({ color: 0x2a3040, roughness: 0.72, metalness: 0.18 });

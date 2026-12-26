@@ -1,15 +1,15 @@
-// Corridor-based waypoint graph so robots walk cleanly along aisles without slicing through desks or walls.
+// Doorway-first, row-by-row collision-free corridor pathfinding.
+// Agents ALWAYS exit out their room's open doorway into the row corridor and ONLY cross rows through clear vertical gaps.
 
-export const CORRIDOR_ZS = [-6.8, 0.7, 7.2, 13.5, 16.8];
-export const AISLE_XS = [-16.6, -9.8, -3.2, 0.0, 3.2, 9.8, 16.6];
+import { CORRIDOR_ZS, ROW_GAPS_X, getDoorPoint, getNearestRow } from './SpatialLayout.js';
 
 export const AMENITY_SPOTS = {
-    coffee: { x: -11.5, z: 16.8, yaw: Math.PI, label: 'Coffee', duration: 9 },
-    water_cooler: { x: -15.6, z: 16.2, yaw: -Math.PI / 2, label: 'Water', duration: 6 },
-    lounge_sofa: { x: 9.8, z: 17.5, yaw: Math.PI, label: 'Lounge', duration: 11 },
-    ping_pong: { x: 13.8, z: 16.8, yaw: -Math.PI / 2, label: 'Break', duration: 10 },
-    bookshelf: { x: -12.6, z: 4.9, yaw: Math.PI, label: 'Reading', duration: 8 },
-    lift: { x: -17.6, z: 16.8, yaw: -Math.PI / 2, label: 'Lift', duration: 4 },
+    coffee: { x: -17.5, z: 26.8, yaw: Math.PI, label: 'Coffee', duration: 9 },
+    water_cooler: { x: -22.2, z: 26.5, yaw: -Math.PI / 2, label: 'Water', duration: 6 },
+    lounge_sofa: { x: 13.8, z: 26.8, yaw: 0, label: 'Lounge', duration: 11 },
+    ping_pong: { x: 20.6, z: 26.4, yaw: 0, label: 'Break', duration: 10 },
+    bookshelf: { x: -18.8, z: 9.8, yaw: Math.PI, label: 'Reading', duration: 8 },
+    lift: { x: -26.8, z: 28.0, yaw: -Math.PI / 2, label: 'Lift', duration: 4 },
 };
 
 function nearest(arr, val) {
@@ -26,28 +26,60 @@ function nearest(arr, val) {
 }
 
 export function buildCorridorPath(from, to) {
-    const startZ = nearest(CORRIDOR_ZS, from.z);
-    const endZ = nearest(CORRIDOR_ZS, to.z);
-    const distDirect = Math.hypot(to.x - from.x, to.z - from.z);
-
-    if (distDirect < 3.4 || startZ === endZ) {
-        return [{ x: to.x, z: to.z }];
-    }
-
-    const aisleX = nearest(AISLE_XS, (from.x + to.x) * 0.5);
     const pts = [];
-
     const push = (x, z) => {
         const prev = pts[pts.length - 1];
-        if (!prev || Math.hypot(x - prev.x, z - prev.z) > 0.35) {
+        if (!prev || Math.hypot(x - prev.x, z - prev.z) > 0.25) {
             pts.push({ x, z });
         }
     };
 
-    push(from.x, startZ);
-    push(aisleX, startZ);
-    push(aisleX, endZ);
-    push(to.x, endZ);
+    const startRow = getNearestRow(from.z);
+    const endRow = getNearestRow(to.z);
+
+    // Very short movement within the exact same open room or same row corridor.
+    if (startRow === endRow && Math.abs(from.x - to.x) < 2.2) {
+        push(to.x, to.z);
+        return pts;
+    }
+
+    const fromDoor = getDoorPoint(from.x, from.z);
+    const toDoor = getDoorPoint(to.x, to.z);
+
+    // 1. Always exit straight out own doorway into own corridor (never cut through side/back walls).
+    if (Math.abs(from.z - fromDoor.z) > 0.65) {
+        push(from.x, fromDoor.z);
+    }
+
+    let curX = from.x;
+    let curC = fromDoor.corridorIdx;
+    const endC = toDoor.corridorIdx;
+
+    // 2. Step strictly one corridor row at a time, crossing ONLY through verified clear gaps of that row!
+    while (curC < endC) {
+        // Going South (+Z) from corridor curC to curC+1 crosses row index (curC + 1).
+        const crossingRow = curC + 1;
+        const gaps = ROW_GAPS_X[crossingRow] || [-27.2, 27.2];
+        const gapX = nearest(gaps, (curX + to.x) * 0.5);
+        push(gapX, CORRIDOR_ZS[curC]);
+        push(gapX, CORRIDOR_ZS[curC + 1]);
+        curX = gapX;
+        curC += 1;
+    }
+
+    while (curC > endC) {
+        // Going North (-Z) from corridor curC to curC-1 crosses row index curC.
+        const crossingRow = curC;
+        const gaps = ROW_GAPS_X[crossingRow] || [-27.2, 27.2];
+        const gapX = nearest(gaps, (curX + to.x) * 0.5);
+        push(gapX, CORRIDOR_ZS[curC]);
+        push(gapX, CORRIDOR_ZS[curC - 1]);
+        curX = gapX;
+        curC -= 1;
+    }
+
+    // 3. Walk along destination corridor right in front of destination doorway, then enter cleanly.
+    push(toDoor.x, toDoor.z);
     push(to.x, to.z);
 
     return pts;
