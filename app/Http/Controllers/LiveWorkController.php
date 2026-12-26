@@ -105,8 +105,8 @@ class LiveWorkController extends Controller
                 'duration_ms' => $latestRun->duration_ms,
                 'started_at' => $latestRun->started_at?->toIso8601String(),
                 'finished_at' => $latestRun->finished_at?->toIso8601String(),
-                'output' => $latestRun->output_summary ?: '',
-                'error' => $latestRun->error_message,
+                'output' => mb_scrub((string) ($latestRun->output_summary ?: ''), 'UTF-8'),
+                'error' => $latestRun->error_message ? mb_scrub((string) $latestRun->error_message, 'UTF-8') : null,
                 'project_code' => $latestRun->project?->code,
             ] : null,
             'active_project' => $activeProject ? [
@@ -120,7 +120,7 @@ class LiveWorkController extends Controller
             'latest_sketch' => $latestSketch,
             'messages' => $messages,
             'server_time' => now()->toIso8601String(),
-        ]);
+        ], 200, [], JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     public function projectFiles(Project $project, ProjectCodeService $code, GitHubService $github): JsonResponse

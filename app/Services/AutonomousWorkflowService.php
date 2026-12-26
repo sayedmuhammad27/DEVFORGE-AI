@@ -863,6 +863,13 @@ class AutonomousWorkflowService
                 task: $nextTask,
                 priority: $project->priority,
             );
+            // Reset sender back to IDLE after dispatching the handoff so desks/beds reflect real state.
+            $agent->forceFill([
+                'status' => AgentStatus::IDLE,
+                'active_task_id' => null,
+                'activity_note' => null,
+                'last_heartbeat_at' => now(),
+            ])->save();
         }
 
         $nextLine = $nextTask

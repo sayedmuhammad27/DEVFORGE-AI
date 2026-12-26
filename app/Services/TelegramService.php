@@ -280,7 +280,8 @@ class TelegramService
         }
 
         if (in_array($lower, ['/status', '/report', '/laporan'], true)) {
-            $project = Project::query()->latest()->first();
+            $project = Project::query()->whereNotIn('status', ['delivered', 'archived'])->latest('updated_at')->first()
+                ?? Project::query()->latest('updated_at')->first();
 
             return $this->activity->generateProjectReport($project, $lang);
         }

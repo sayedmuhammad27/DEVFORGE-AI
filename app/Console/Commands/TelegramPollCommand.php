@@ -31,10 +31,20 @@ class TelegramPollCommand extends Command
         $this->info('Polling Telegram updates (full-auto stepping enabled)... Press Ctrl+C to stop.');
 
         do {
-            $response = Http::timeout(15)->get("https://api.telegram.org/bot{$token}/getUpdates", [
-                'offset' => $offset,
-                'timeout' => $this->option('once') ? 1 : 4,
-            ]);
+            try {
+                $response = Http::connectTimeout(8)->timeout(15)->get("https://api.telegram.org/bot{$token}/getUpdates", [
+                    'offset' => $offset,
+                    'timeout' => $this->option('once') ? 1 : 4,
+                ]);
+            } catch (\Throwable $e) {
+                $safeMsg = str_replace($token, '[REDACTED]', $e->getMessage());
+                $this->warn('Telegram network glitch (retrying in 4s): '.mb_substr($safeMsg, 0, 180));
+                if ($this->option('once')) {
+                    return self::FAILURE;
+                }
+                sleep(4);
+                continue;
+            }
 
             if ($response->failed()) {
                 $this->error('Telegram API error HTTP '.$response->status());
@@ -48,8 +58,13 @@ class TelegramPollCommand extends Command
             foreach ((array) data_get($response->json(), 'result', []) as $update) {
                 $updateId = (int) ($update['update_id'] ?? 0);
                 $offset = max($offset, $updateId + 1);
-                $result = $telegram->handleIncomingUpdate($update, true);
-                $this->line("[{$updateId}] {$result['status']}");
+                try {
+                    $result = $telegram->handleIncomingUpdate($update, true);
+                    $this->line("[{$updateId}] {$result['status']}");
+                } catch (\Throwable $e) {
+                    $safeMsg = str_replace($token, '[REDACTED]', $e->getMessage());
+                    $this->error("[{$updateId}] Handler error: ".mb_substr($safeMsg, 0, 180));
+                }
             }
 
             if (! $this->option('no-auto') && ! $this->option('once') && (time() - $lastTickAt) >= 4) {

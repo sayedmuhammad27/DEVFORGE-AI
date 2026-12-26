@@ -111,8 +111,9 @@ class ModelGateway
                             return;
                         }
                         $lastFlush = $now;
+                        $safe = mb_scrub($partial, 'UTF-8');
                         $run->forceFill([
-                            'output_summary' => mb_substr($partial, 0, 120000),
+                            'output_summary' => mb_substr($safe, 0, 120000),
                         ])->save();
                     };
 
@@ -167,6 +168,7 @@ class ModelGateway
                     $result['content'] = $cleanRetry;
                 }
 
+                $result['content'] = mb_scrub((string) $result['content'], 'UTF-8');
                 $result['prompt_tokens'] = $totalPromptTokens;
                 $result['completion_tokens'] = $totalCompletionTokens;
                 $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
