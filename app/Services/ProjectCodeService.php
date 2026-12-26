@@ -296,6 +296,13 @@ class ProjectCodeService
             $html
         ) ?? $html;
 
+        $storageShim = "<script>(function(){try{var k='__df_test';window.localStorage.setItem(k,'1');window.localStorage.removeItem(k);}catch(e){var m={};var s={getItem:function(k){return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null;},setItem:function(k,v){m[String(k)]=String(v);},removeItem:function(k){delete m[String(k)];},clear:function(){m={};},key:function(i){return Object.keys(m)[i]||null;},get length(){return Object.keys(m).length;}};try{Object.defineProperty(window,'localStorage',{value:s,configurable:true});}catch(e2){}}})();</script>";
+        if (stripos($html, '<head>') !== false) {
+            $html = preg_replace('/<head>/i', "<head>\n".$storageShim, $html, 1) ?? ($storageShim.$html);
+        } else {
+            $html = $storageShim."\n".$html;
+        }
+
         return $html;
     }
 
