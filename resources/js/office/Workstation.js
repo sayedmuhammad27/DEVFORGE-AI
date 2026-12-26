@@ -120,6 +120,17 @@ export function buildWorkstation(agent) {
     screen.position.set(0, 1.24, -1.0);
     deskGroup.add(screen);
 
+    const screenBars = [];
+    const barGeo = new THREE.PlaneGeometry(0.68, 0.032);
+    const barMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 4; i++) {
+        const bar = new THREE.Mesh(barGeo, barMat);
+        bar.position.set(-0.04, 1.38 - i * 0.09, -0.992);
+        bar.visible = false;
+        deskGroup.add(bar);
+        screenBars.push(bar);
+    }
+
     const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.9, 0.65), partitionMat);
     cabinet.position.set(1.72, 0.45, -1.35);
     cabinet.castShadow = true;
@@ -137,6 +148,7 @@ export function buildWorkstation(agent) {
         id: agent.id,
         slug: agent.slug,
         screenMat,
+        screenBars,
         lampMat,
         glassMat,
         floorMat,
@@ -144,6 +156,7 @@ export function buildWorkstation(agent) {
         floorHit,
         homeWorldPos,
         homeYaw: agent.desk_rotation || 0,
+        handoffFlashUntil: 0,
         agent,
     };
 

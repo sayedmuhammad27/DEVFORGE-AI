@@ -8,6 +8,7 @@ import { createEmployeeCharacter, applyCharacterStatus } from './EmployeeCharact
 import { buildSharedFacility, updateDesignBoardSketch } from './SharedFacility.js';
 import { InteractionManager } from './InteractionManager.js';
 import { StatusAnimator } from './StatusAnimator.js';
+import { buildCorridorPath } from './Waypoints.js';
 
 const MEETING_CENTER = new THREE.Vector3(0, 0, -3);
 const SERVER_DOCKS = [
@@ -16,6 +17,14 @@ const SERVER_DOCKS = [
     new THREE.Vector3(14.4, 0, 4.9),
 ];
 const DESIGN_BOARD_POS = new THREE.Vector3(-6.5, 0, -2.25);
+
+const HANDOFF_COLORS = {
+    crm_brief_submission: 0xf59e0b,
+    crm_revision_request: 0xfb923c,
+    project_intake: 0xeab308,
+    telegram_directive: 0x38bdf8,
+    design_revision: 0xa78bfa,
+};
 
 export class OfficeScene {
     constructor(container, initialState, callbacks = {}) {
@@ -27,6 +36,7 @@ export class OfficeScene {
         this.facilities = new Map();
         this.pooledLights = [];
         this.labelsVisible = true;
+        this.seenHandoffIds = new Set();
         this.rafId = null;
         this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         this.clock = new THREE.Clock();
@@ -75,6 +85,12 @@ export class OfficeScene {
 
         this.officeCamera = new OfficeCamera(width, height, this.renderer.domElement);
         this.animator = new StatusAnimator(this.reduceMotion);
+        if (this.state.director_first_name) {
+            this.animator.greetingName = this.state.director_first_name;
+        }
+        for (const h of this.state.recent_handoffs || []) {
+            this.seenHandoffIds.add(h.id);
+        }
 
         const pickTargets = [];
         for (const agent of this.state.agents || []) {
@@ -107,12 +123,36 @@ export class OfficeScene {
             labelDiv.appendChild(titleSpan);
             labelDiv.appendChild(subSpan);
 
+            const bubbleDiv = document.createElement('div');
+            bubbleDiv.className = 'df-office-bubble hidden';
+            labelDiv.appendChild(bubbleDiv);
+
             const labelObj = new CSS2DObject(labelDiv);
             labelObj.position.set(0, 2.35, 0);
             character.add(labelObj);
             character.userData.labelObj = labelObj;
             character.userData.subLabel = subSpan;
             character.userData.agent = agent;
+            character.userData.bubbleEl = bubbleDiv;
+            character.userData.bubbleObj = null;
+
+            const ticketMesh = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 0.2, 0.04),
+                new THREE.MeshBasicMaterial({ color: 0xfb923c })
+            );
+            ticketMesh.position.set(0.65, 1.05, 0.52);
+            ticketMesh.visible = false;
+            character.add(ticketMesh);
+            character.userData.ticketMesh = ticketMesh;
+            character.userData.path = [];
+            character.userData.finalTarget = {
+                x: ws.userData.homeWorldPos.x,
+                z: ws.userData.homeWorldPos.z,
+                yaw: ws.userData.homeYaw,
+            };
+            character.userData.nextIdleAt = 6 + (agent.id || 1) * 2.2;
+            character.userData.idleState = null;
+            character.userData.handoff = null;
 
             this.characters.set(agent.slug, character);
             this.scene.add(character);
@@ -171,10 +211,12 @@ export class OfficeScene {
         for (const ch of this.characters.values()) {
             ch.position.copy(ch.userData.targetPos);
             ch.rotation.y = ch.userData.targetYaw;
+            ch.userData.finalTarget = { x: ch.userData.targetPos.x, z: ch.userData.targetPos.z, yaw: ch.userData.targetYaw };
+            ch.userData.path = [];
         }
     }
 
-    assignTargets(state) {
+    assignTargets(state, useCorridors = false) {
         const agents = state.agents || [];
         const meetingParticipants = agents.filter((a) => a.activity_location === 'meeting_room');
         const serverVisitors = agents.filter((a) => a.activity_location === 'server_room');
@@ -189,29 +231,45 @@ export class OfficeScene {
             ch.userData.agent = agent;
             ch.userData.activityLocation = agent.activity_location || 'desk';
 
+            let nextX = ch.userData.homePos.x;
+            let nextZ = ch.userData.homePos.z;
+            let nextYaw = ch.userData.homeYaw;
+
             if (agent.activity_location === 'meeting_room') {
                 const idx = Math.max(0, meetingParticipants.findIndex((a) => a.slug === agent.slug));
                 const count = Math.max(1, meetingParticipants.length);
                 const angle = (idx / count) * Math.PI * 2;
-                const sx = MEETING_CENTER.x + Math.cos(angle) * 2.15;
-                const sz = MEETING_CENTER.z + Math.sin(angle) * 1.65;
-                ch.userData.targetPos.set(sx, 0, sz);
-                ch.userData.targetYaw = Math.atan2(MEETING_CENTER.x - sx, MEETING_CENTER.z - sz);
+                nextX = MEETING_CENTER.x + Math.cos(angle) * 2.15;
+                nextZ = MEETING_CENTER.z + Math.sin(angle) * 1.65;
+                nextYaw = Math.atan2(MEETING_CENTER.x - nextX, MEETING_CENTER.z - nextZ);
                 ch.userData.subLabel.textContent = 'In Meeting';
             } else if (agent.activity_location === 'server_room') {
                 const idx = Math.max(0, serverVisitors.findIndex((a) => a.slug === agent.slug));
                 const dock = SERVER_DOCKS[idx % SERVER_DOCKS.length];
-                ch.userData.targetPos.copy(dock);
-                ch.userData.targetYaw = Math.PI;
+                nextX = dock.x;
+                nextZ = dock.z;
+                nextYaw = Math.PI;
                 ch.userData.subLabel.textContent = 'Saving Data';
             } else if (agent.activity_location === 'design_board') {
-                ch.userData.targetPos.copy(DESIGN_BOARD_POS);
-                ch.userData.targetYaw = Math.PI;
+                nextX = DESIGN_BOARD_POS.x;
+                nextZ = DESIGN_BOARD_POS.z;
+                nextYaw = Math.PI;
                 ch.userData.subLabel.textContent = 'Sketching';
             } else {
-                ch.userData.targetPos.copy(ch.userData.homePos);
-                ch.userData.targetYaw = ch.userData.homeYaw;
-                ch.userData.subLabel.textContent = agent.status_label || agent.status;
+                ch.userData.subLabel.textContent = agent.today_completed > 0
+                    ? `${agent.status_label || agent.status} · ${agent.today_completed} today`
+                    : (agent.status_label || agent.status);
+            }
+
+            const targetChanged = Math.hypot(ch.userData.targetPos.x - nextX, ch.userData.targetPos.z - nextZ) > 0.25;
+            ch.userData.targetPos.set(nextX, 0, nextZ);
+            ch.userData.targetYaw = nextYaw;
+
+            if (!ch.userData.handoff && (!ch.userData.idleState || agent.status !== 'IDLE' || agent.activity_location !== 'desk')) {
+                ch.userData.finalTarget = { x: nextX, z: nextZ, yaw: nextYaw };
+                if (useCorridors && targetChanged) {
+                    ch.userData.path = buildCorridorPath(ch.position, { x: nextX, z: nextZ });
+                }
             }
 
             if (['WORKING', 'THINKING', 'REVIEWING', 'COMMUNICATING'].includes(agent.status)) {
@@ -247,16 +305,48 @@ export class OfficeScene {
 
     applyStateUpdate(nextState) {
         this.state = nextState;
+        if (nextState.director_first_name) {
+            this.animator.greetingName = nextState.director_first_name;
+        }
         for (const agent of nextState.agents || []) {
             const ws = this.workstations.get(agent.slug);
             const ch = this.characters.get(agent.slug);
             if (ws) updateWorkstationState(ws, agent);
             if (ch) applyCharacterStatus(ch, agent.status);
         }
-        this.assignTargets(nextState);
+        this.assignTargets(nextState, true);
+
+        // Trigger real corridor Handoff Ticket Walk when a fresh agent-to-agent message arrives.
+        for (const h of nextState.recent_handoffs || []) {
+            if (this.seenHandoffIds.has(h.id)) continue;
+            this.seenHandoffIds.add(h.id);
+            const sender = this.characters.get(h.from_slug);
+            const receiver = this.workstations.get(h.to_slug);
+            if (!sender || !receiver || sender.userData.handoff) continue;
+            const dest = receiver.userData.homeWorldPos;
+            sender.userData.idleState = null;
+            sender.userData.handoff = {
+                phase: 'delivering',
+                toSlug: h.to_slug,
+                colorHex: HANDOFF_COLORS[h.event_type] ?? 0xfb923c,
+                label: h.project_code ? `Handoff ${h.project_code}` : 'Handoff',
+            };
+            sender.userData.path = buildCorridorPath(sender.position, { x: dest.x, z: dest.z });
+            sender.userData.finalTarget = { x: dest.x, z: dest.z, yaw: receiver.userData.homeYaw };
+            break;
+        }
+
         if (nextState.latest_design_sketch) {
             updateDesignBoardSketch(this.facilities.get('design-board'), nextState.latest_design_sketch);
         }
+    }
+
+    setCameraPreset(presetName) {
+        this.officeCamera.setPreset(presetName, this.reduceMotion);
+    }
+
+    setIdleLifeEnabled(enabled) {
+        this.animator.setIdleLifeEnabled(enabled);
     }
 
     focusDepartment(zoneSlug) {
@@ -298,6 +388,7 @@ export class OfficeScene {
         this.labelsVisible = visible;
         for (const ch of this.characters.values()) {
             ch.userData.labelObj.visible = visible;
+            if (ch.userData.bubbleObj) ch.userData.bubbleObj.visible = visible;
         }
         for (const fac of this.facilities.values()) {
             fac.userData.labelObj.visible = visible;
@@ -316,7 +407,7 @@ export class OfficeScene {
         this.lastElapsed = elapsed;
 
         this.officeCamera.update(now);
-        this.animator.tick(this.characters, this.facilities, elapsed, delta);
+        this.animator.tick(this.characters, this.workstations, this.facilities, elapsed, delta);
         this.renderer.render(this.scene, this.officeCamera.camera);
         this.labelRenderer.render(this.scene, this.officeCamera.camera);
     }

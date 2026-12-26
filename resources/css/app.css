@@ -141,6 +141,25 @@
     color: #A1A1AA;
 }
 
+.df-office-bubble {
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    user-select: none;
+    background: #181A22;
+    border: 1px solid #FB923C;
+    border-radius: 9999px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: #F4F4F5;
+    white-space: nowrap;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

@@ -2,63 +2,133 @@
     <section
         id="office-root"
         aria-label="DEVFORGE AI Virtual Office"
-        class="relative flex h-[calc(100dvh-3.5rem)] min-h-[540px] w-full flex-col overflow-hidden bg-[#09090B]"
+        class="relative flex h-[calc(100dvh-3.5rem)] min-h-[560px] w-full flex-col overflow-hidden bg-[#09090B]"
     >
         <h1 class="sr-only">DEVFORGE AI Dark Isometric Virtual Office</h1>
 
-        <div class="df-hud-surface z-10 m-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2 sm:absolute sm:top-0 sm:left-0 sm:right-0">
-            <div class="flex flex-wrap items-center gap-1.5">
-                <button
-                    type="button"
-                    id="mode-3d-btn"
-                    aria-pressed="true"
-                    class="min-h-[38px] rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B]"
-                >3D Office</button>
-                <button
-                    type="button"
-                    id="mode-2d-btn"
-                    aria-pressed="false"
-                    class="min-h-[38px] rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]"
-                >2D Map</button>
-                <button
-                    type="button"
-                    id="reset-camera-btn"
-                    class="min-h-[38px] rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]"
-                >Reset Camera</button>
-                <button
-                    type="button"
-                    id="toggle-labels-btn"
-                    aria-pressed="true"
-                    class="min-h-[38px] rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]"
-                >Hide Labels</button>
+        {{-- Top-Left: ai-office style Camera Presets + Lift Floor/Project Switcher --}}
+        <div class="z-10 m-3 flex flex-col items-start gap-2 sm:absolute sm:top-0 sm:left-0">
+            <div class="df-hud-surface flex flex-wrap items-center gap-1 rounded-[10px] p-1.5" role="group" aria-label="Camera views">
+                <button type="button" data-preset="overview" aria-pressed="true" class="preset-btn min-h-[36px] rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B]">Overview</button>
+                <button type="button" data-preset="plan" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Plan</button>
+                <button type="button" data-preset="closeup" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Close up</button>
+                <button type="button" data-preset="lobby" aria-pressed="false" class="preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white">Lobby</button>
+                <button type="button" id="reset-camera-btn" class="min-h-[36px] rounded-lg border border-[#343846] bg-[#181A22] px-2.5 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]">Reset view</button>
             </div>
 
-            <div class="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0" role="group" aria-label="Filter by department">
-                <button type="button" data-zone="all" aria-pressed="true" class="dept-filter-btn min-h-[36px] shrink-0 rounded-md bg-[#FB923C] px-2.5 text-xs font-semibold text-[#09090B]">All</button>
-                @foreach ($departments as $dept)
-                    <button
-                        type="button"
-                        data-zone="{{ $dept->slug }}"
-                        aria-pressed="false"
-                        class="dept-filter-btn min-h-[36px] shrink-0 rounded-md border border-[#272A34] bg-[#121318] px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028]"
-                    >{{ $dept->name }}</button>
-                @endforeach
+            <div class="relative">
+                <button
+                    type="button"
+                    id="lift-toggle-btn"
+                    aria-expanded="false"
+                    aria-controls="lift-menu"
+                    class="df-hud-surface inline-flex min-h-[36px] items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]"
+                >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg>
+                    <span id="lift-current-label">Lift: Lobby</span>
+                    @if (($initialOfficeState['notices']['total'] ?? 0) > 0)
+                        <span id="lift-notice-badge" class="rounded bg-[#EF4444] px-1.5 py-0.5 text-[10px] font-bold text-white">{{ $initialOfficeState['notices']['total'] }}</span>
+                    @else
+                        <span id="lift-notice-badge" class="hidden rounded bg-[#EF4444] px-1.5 py-0.5 text-[10px] font-bold text-white">0</span>
+                    @endif
+                </button>
+
+                <div
+                    id="lift-menu"
+                    class="df-hud-surface mt-1.5 hidden w-[268px] rounded-[10px] p-2 text-xs"
+                    role="region"
+                    aria-label="Lift floor and project switcher"
+                >
+                    <button type="button" data-lift-floor="lobby" class="flex min-h-[38px] w-full items-center justify-between rounded-lg bg-[#1E2028] px-2.5 text-left font-semibold text-[#F4F4F5]">
+                        <span>Lobby (Front Office / CRM)</span>
+                        <span class="font-mono text-[10px] text-[#FB923C]">L0</span>
+                    </button>
+                    <div id="lift-projects-list" class="mt-1.5 max-h-[220px] space-y-1 overflow-y-auto border-t border-[#272A34] pt-1.5">
+                        @forelse ($initialOfficeState['projects'] ?? [] as $p)
+                            <a
+                                href="{{ $p['url'] }}"
+                                class="flex min-h-[40px] items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[#CBD5E1] hover:bg-[#181A22] hover:text-white"
+                            >
+                                <span class="min-w-0">
+                                    <span class="block truncate font-semibold text-[#F4F4F5]">{{ $p['code'] }} · {{ $p['name'] }}</span>
+                                    <span class="block text-[10px] text-[#A1A1AA]">Phase {{ $p['phase'] }}/13 · {{ $p['completed_tasks'] }}/{{ $p['total_tasks'] }} tasks</span>
+                                </span>
+                                @if ($p['awaiting_director_input'])
+                                    <span class="shrink-0 rounded bg-[#EF4444] px-1.5 py-0.5 text-[10px] font-bold text-white">!</span>
+                                @endif
+                            </a>
+                        @empty
+                            <p class="px-2.5 py-2 text-[11px] text-[#A1A1AA]">No projects yet. Chat CRM or submit a brief.</p>
+                        @endforelse
+                    </div>
+                </div>
             </div>
         </div>
 
+        {{-- Top-Right: Scene Settings Popover --}}
+        <div class="relative z-10 m-3 mt-0 self-end sm:absolute sm:top-0 sm:right-0 sm:m-3">
+            <button
+                type="button"
+                id="scene-settings-btn"
+                aria-expanded="false"
+                aria-controls="scene-settings-panel"
+                class="df-hud-surface inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]"
+            >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Scene settings</span>
+            </button>
+
+            <div
+                id="scene-settings-panel"
+                class="df-hud-surface mt-1.5 hidden w-[264px] space-y-3 rounded-[10px] p-3.5 text-xs sm:absolute sm:right-0"
+            >
+                <div class="flex items-center gap-1.5">
+                    <button type="button" id="mode-3d-btn" aria-pressed="true" class="min-h-[34px] flex-1 rounded-lg bg-[#FFFFFF] px-2 font-semibold text-[#09090B]">3D Office</button>
+                    <button type="button" id="mode-2d-btn" aria-pressed="false" class="min-h-[34px] flex-1 rounded-lg border border-[#343846] bg-[#181A22] px-2 font-medium text-[#F4F4F5] hover:bg-[#222530]">2D Map</button>
+                </div>
+
+                <label for="toggle-labels-checkbox" class="flex min-h-[30px] items-center justify-between gap-2 text-[#F4F4F5]">
+                    <span>Room &amp; agent labels</span>
+                    <input id="toggle-labels-checkbox" type="checkbox" checked class="h-4 w-4 accent-[#FB923C]">
+                </label>
+
+                <label for="toggle-idle-life-checkbox" class="flex min-h-[30px] items-center justify-between gap-2 text-[#F4F4F5]">
+                    <span>Idle activities (coffee / lounge)</span>
+                    <input id="toggle-idle-life-checkbox" type="checkbox" checked class="h-4 w-4 accent-[#FB923C]">
+                </label>
+
+                <div class="border-t border-[#272A34] pt-2.5">
+                    <p class="mb-1.5 text-[11px] font-semibold text-[#A1A1AA]">Focus department</p>
+                    <div class="flex flex-wrap gap-1" role="group" aria-label="Filter by department">
+                        <button type="button" data-zone="all" aria-pressed="true" class="dept-filter-btn min-h-[30px] rounded-md bg-[#FB923C] px-2 text-[11px] font-semibold text-[#09090B]">All</button>
+                        @foreach ($departments as $dept)
+                            <button
+                                type="button"
+                                data-zone="{{ $dept->slug }}"
+                                aria-pressed="false"
+                                class="dept-filter-btn min-h-[30px] rounded-md border border-[#272A34] bg-[#121318] px-2 text-[11px] font-medium text-[#CBD5E1] hover:bg-[#1E2028]"
+                            >{{ $dept->name }}</button>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- 3D Canvas --}}
         <div id="office-3d-wrap" class="relative flex-1 min-h-0">
-            <div id="office-canvas" class="h-full w-full" role="img" aria-label="Interactive 3D dark isometric office containing 12 retro-robot AI employee rooms and 9 shared facilities"></div>
+            <div id="office-canvas" class="h-full w-full" role="img" aria-label="Interactive 3D dark isometric office containing 13 retro-robot AI employees, Lobby, Lift, Lounge, and 9 shared facilities"></div>
             <div
                 id="office-hover-tooltip"
                 class="pointer-events-none fixed z-30 hidden rounded-md border border-[#343846] bg-[#181A22] px-2.5 py-1.5 text-xs font-medium text-[#F4F4F5] shadow-lg"
             ></div>
         </div>
 
-        <div id="office-2d-fallback" class="hidden flex-1 overflow-y-auto px-4 py-4 sm:pt-20 sm:pb-16">
+        {{-- 2D Fallback --}}
+        <div id="office-2d-fallback" class="hidden flex-1 overflow-y-auto px-4 py-4 sm:pt-24 sm:pb-24">
             <p id="office-fallback-reason" class="mb-4 hidden rounded-lg border border-[#78350F] bg-[#271705] px-3 py-2 text-xs text-[#FBBF24]"></p>
 
             <div class="mb-6">
-                <h2 class="mb-2.5 text-xs font-semibold tracking-wide text-[#A1A1AA]">12 AI Employee Workstations</h2>
+                <h2 class="mb-2.5 text-xs font-semibold tracking-wide text-[#A1A1AA]">13 AI Employee Workstations</h2>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     @foreach ($agents as $agent)
                         <button
@@ -93,10 +163,43 @@
             </div>
         </div>
 
+        {{-- Bottom-Right Floating Notice Card + Quick Action Dock (ai-office pattern in Dark Obsidian) --}}
+        <div class="z-10 mx-3 mb-2 flex flex-col items-end gap-2 sm:absolute sm:right-3 sm:bottom-12 sm:m-0">
+            <div id="office-notice-card" class="df-hud-surface w-full max-w-[300px] rounded-[10px] px-3.5 py-2.5 text-xs text-[#CBD5E1]">
+                @php $n = $initialOfficeState['notices'] ?? ['approvals_count' => 0, 'awaiting_count' => 0, 'total' => 0]; @endphp
+                @if (($n['total'] ?? 0) > 0)
+                    <p id="notice-card-text" class="text-[#F4F4F5]">
+                        Notice Board: <strong class="text-[#FBBF24]">{{ $n['approvals_count'] }}</strong> approval(s), <strong class="text-[#FB923C]">{{ $n['awaiting_count'] }}</strong> awaiting reply.
+                    </p>
+                    <a id="notice-card-link" href="{{ ($n['approvals_count'] ?? 0) > 0 ? route('approvals.index') : ($n['latest_question']['url'] ?? route('projects.index')) }}" class="mt-1.5 inline-block font-semibold text-[#FB923C] hover:underline">Open Notice Board</a>
+                @else
+                    <p id="notice-card-text" class="text-[#A1A1AA]">Notice Board is clear: nothing needs your approval right now.</p>
+                    <a id="notice-card-link" href="{{ route('approvals.index') }}" class="mt-1 inline-block text-[11px] font-medium text-[#CBD5E1] hover:text-white hover:underline">Open Approval Center</a>
+                @endif
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                    type="button"
+                    id="status-update-btn"
+                    class="df-hud-surface inline-flex min-h-[38px] items-center gap-1.5 rounded-[10px] px-3 text-xs font-semibold text-[#F4F4F5] hover:border-[#FB923C]"
+                >Status update</button>
+                <a
+                    href="{{ route('communication.index') }}"
+                    class="inline-flex min-h-[38px] items-center rounded-[10px] border border-[#343846] bg-[#181A22] px-3 text-xs font-semibold text-[#F4F4F5] hover:bg-[#222530]"
+                >Meeting Room</a>
+                <a
+                    href="{{ route('crm.index') }}"
+                    class="inline-flex min-h-[38px] items-center rounded-[10px] bg-[#FB923C] px-3 text-xs font-semibold text-[#09090B] hover:bg-[#F97316]"
+                >Chat with CRM</a>
+            </div>
+        </div>
+
+        {{-- Right Inspector Drawer (Agent / Facility / Live Status Update) --}}
         <aside
             id="office-inspector"
             aria-label="Selected office item details"
-            class="df-hud-surface fixed inset-x-0 bottom-0 z-20 hidden max-h-[68dvh] overflow-y-auto rounded-t-[12px] p-5 sm:inset-x-auto sm:top-20 sm:right-3 sm:bottom-14 sm:w-[340px] sm:max-h-none sm:rounded-[10px]"
+            class="df-hud-surface fixed inset-x-0 bottom-0 z-20 hidden max-h-[70dvh] overflow-y-auto rounded-t-[12px] p-5 sm:inset-x-auto sm:top-16 sm:right-3 sm:bottom-36 sm:w-[348px] sm:max-h-none sm:rounded-[10px]"
         >
             <div class="flex items-start justify-between gap-2 border-b border-[#272A34] pb-3">
                 <div class="min-w-0">
@@ -115,6 +218,7 @@
             <div id="inspector-body" class="mt-4 space-y-3 text-sm"></div>
         </aside>
 
+        {{-- Footer Status Strip --}}
         <footer class="z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#272A34] bg-[#0D0E12] px-4 py-2 text-xs text-[#A1A1AA]">
             <div id="office-status-bar" class="flex flex-wrap items-center gap-3">
                 <span>Working: <strong id="count-WORKING" class="text-[#4ADE80]">{{ $statusCounts['WORKING'] ?? 0 }}</strong></span>
@@ -134,7 +238,6 @@
         (function () {
             let state = @json($initialOfficeState);
             let sceneHandle = null;
-            let labelsVisible = true;
             let pollTimer = null;
 
             const wrap3d = document.getElementById('office-3d-wrap');
@@ -151,7 +254,12 @@
             const mode3dBtn = document.getElementById('mode-3d-btn');
             const mode2dBtn = document.getElementById('mode-2d-btn');
             const resetBtn = document.getElementById('reset-camera-btn');
-            const labelsBtn = document.getElementById('toggle-labels-btn');
+            const labelsChk = document.getElementById('toggle-labels-checkbox');
+            const idleChk = document.getElementById('toggle-idle-life-checkbox');
+            const liftBtn = document.getElementById('lift-toggle-btn');
+            const liftMenu = document.getElementById('lift-menu');
+            const settingsBtn = document.getElementById('scene-settings-btn');
+            const settingsPanel = document.getElementById('scene-settings-panel');
 
             function escapeHtml(str) {
                 const div = document.createElement('div');
@@ -182,7 +290,7 @@
                     <div class="grid grid-cols-2 gap-2 text-xs">
                         <div>
                             <p class="text-[#A1A1AA]">Status</p>
-                            <p class="mt-0.5 font-semibold text-[#F4F4F5]">${escapeHtml(agent.status_label || agent.status)}</p>
+                            <p class="mt-0.5 font-semibold text-[#F4F4F5]">${escapeHtml(agent.status_label || agent.status)} (${Number(agent.today_completed || 0)} today)</p>
                         </div>
                         <div>
                             <p class="text-[#A1A1AA]">Location</p>
@@ -226,6 +334,65 @@
                 inspector.classList.remove('hidden');
             }
 
+            function renderStatusUpdateDrawer() {
+                inspectorEyebrow.textContent = 'Live Office Readout';
+                inspectorTitle.textContent = 'Status Update';
+                const rows = (state.agents || []).map((a) => {
+                    const taskLine = a.active_task
+                        ? `${escapeHtml(a.active_task.code)}: ${escapeHtml(a.active_task.title)}`
+                        : (a.activity_note ? escapeHtml(a.activity_note) : 'Standing by at desk.');
+                    return `
+                        <div class="rounded-lg border border-[#272A34] bg-[#121318] p-2.5 text-xs">
+                            <div class="flex items-center justify-between gap-2">
+                                <a href="${escapeHtml(a.profile_url)}" class="font-bold text-[#F4F4F5] hover:text-[#FB923C]">${escapeHtml(a.name.replace(' Agent', ''))}</a>
+                                <span class="font-mono text-[10px] text-[#A1A1AA]">${escapeHtml(a.status)} · ${Number(a.today_completed || 0)} today</span>
+                            </div>
+                            <p class="mt-1 text-[11px] text-[#CBD5E1]">${taskLine}</p>
+                        </div>
+                    `;
+                }).join('');
+                inspectorBody.innerHTML = `<div class="space-y-2">${rows}</div>`;
+                inspector.classList.remove('hidden');
+            }
+
+            function updateNoticeCard(notices) {
+                const badge = document.getElementById('lift-notice-badge');
+                const text = document.getElementById('notice-card-text');
+                const link = document.getElementById('notice-card-link');
+                const total = Number(notices?.total || 0);
+                if (badge) {
+                    badge.textContent = String(total);
+                    badge.classList.toggle('hidden', total === 0);
+                }
+                if (text) {
+                    text.innerHTML = total > 0
+                        ? `Notice Board: <strong class="text-[#FBBF24]">${Number(notices.approvals_count || 0)}</strong> approval(s), <strong class="text-[#FB923C]">${Number(notices.awaiting_count || 0)}</strong> awaiting reply.`
+                        : 'Notice Board is clear: nothing needs your approval right now.';
+                }
+                if (link) {
+                    if (Number(notices?.approvals_count || 0) > 0) {
+                        link.href = '{{ route('approvals.index') }}';
+                        link.textContent = 'Open Notice Board';
+                    } else if (notices?.latest_question?.url) {
+                        link.href = notices.latest_question.url;
+                        link.textContent = `Answer ${notices.latest_question.code}`;
+                    } else {
+                        link.href = '{{ route('approvals.index') }}';
+                        link.textContent = 'Open Approval Center';
+                    }
+                }
+            }
+
+            function setActivePreset(name) {
+                document.querySelectorAll('.preset-btn').forEach((b) => {
+                    const active = b.dataset.preset === name;
+                    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    b.className = active
+                        ? 'preset-btn min-h-[36px] rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B]'
+                        : 'preset-btn min-h-[36px] rounded-lg px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028] hover:text-white';
+                });
+            }
+
             function setMode(mode, reason = null) {
                 const use3d = mode === '3d';
                 wrap3d.classList.toggle('hidden', !use3d);
@@ -233,11 +400,11 @@
                 mode3dBtn.setAttribute('aria-pressed', use3d ? 'true' : 'false');
                 mode2dBtn.setAttribute('aria-pressed', use3d ? 'false' : 'true');
                 mode3dBtn.className = use3d
-                    ? 'min-h-[38px] rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B]'
-                    : 'min-h-[38px] rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]';
+                    ? 'min-h-[34px] flex-1 rounded-lg bg-[#FFFFFF] px-2 font-semibold text-[#09090B]'
+                    : 'min-h-[34px] flex-1 rounded-lg border border-[#343846] bg-[#181A22] px-2 font-medium text-[#F4F4F5] hover:bg-[#222530]';
                 mode2dBtn.className = !use3d
-                    ? 'min-h-[38px] rounded-lg bg-[#FFFFFF] px-3 text-xs font-semibold text-[#09090B]'
-                    : 'min-h-[38px] rounded-lg border border-[#343846] bg-[#181A22] px-3 text-xs font-medium text-[#F4F4F5] hover:bg-[#222530]';
+                    ? 'min-h-[34px] flex-1 rounded-lg bg-[#FFFFFF] px-2 font-semibold text-[#09090B]'
+                    : 'min-h-[34px] flex-1 rounded-lg border border-[#343846] bg-[#181A22] px-2 font-medium text-[#F4F4F5] hover:bg-[#222530]';
 
                 if (reason) {
                     fallbackReason.textContent = `2D fallback active: ${reason}`;
@@ -288,6 +455,7 @@
                     const next = await res.json();
                     state = next;
                     updateCounts(next.status_counts);
+                    updateNoticeCard(next.notices);
                     sceneHandle?.applyStateUpdate(next);
                     syncStatus.textContent = next.active_meeting
                         ? `Active meeting: ${next.active_meeting.title} (${(next.active_meeting.participant_slugs || []).length} agents)`
@@ -297,22 +465,51 @@
                 }
             }
 
+            document.querySelectorAll('.preset-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const preset = btn.dataset.preset;
+                    setActivePreset(preset);
+                    sceneHandle?.setCameraPreset(preset);
+                });
+            });
+            resetBtn.addEventListener('click', () => {
+                setActivePreset('overview');
+                sceneHandle?.resetCamera();
+            });
+
+            liftBtn.addEventListener('click', () => {
+                const open = liftMenu.classList.toggle('hidden') === false;
+                liftBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            liftMenu.querySelector('[data-lift-floor="lobby"]')?.addEventListener('click', () => {
+                liftMenu.classList.add('hidden');
+                liftBtn.setAttribute('aria-expanded', 'false');
+                setActivePreset('lobby');
+                sceneHandle?.setCameraPreset('lobby');
+            });
+
+            settingsBtn.addEventListener('click', () => {
+                const open = settingsPanel.classList.toggle('hidden') === false;
+                settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            labelsChk.addEventListener('change', () => sceneHandle?.setLabelsVisible(labelsChk.checked));
+            idleChk.addEventListener('change', () => sceneHandle?.setIdleLifeEnabled(idleChk.checked));
             mode3dBtn.addEventListener('click', () => {
                 if (!sceneHandle) mount3D();
                 else setMode('3d');
             });
             mode2dBtn.addEventListener('click', () => setMode('2d'));
-            resetBtn.addEventListener('click', () => sceneHandle?.resetCamera());
-            labelsBtn.addEventListener('click', () => {
-                labelsVisible = !labelsVisible;
-                labelsBtn.setAttribute('aria-pressed', labelsVisible ? 'true' : 'false');
-                labelsBtn.textContent = labelsVisible ? 'Hide Labels' : 'Show Labels';
-                sceneHandle?.setLabelsVisible(labelsVisible);
-            });
 
+            document.getElementById('status-update-btn').addEventListener('click', renderStatusUpdateDrawer);
             document.getElementById('inspector-close-btn').addEventListener('click', () => inspector.classList.add('hidden'));
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') inspector.classList.add('hidden');
+                if (e.key === 'Escape') {
+                    inspector.classList.add('hidden');
+                    liftMenu.classList.add('hidden');
+                    liftBtn.setAttribute('aria-expanded', 'false');
+                    settingsPanel.classList.add('hidden');
+                    settingsBtn.setAttribute('aria-expanded', 'false');
+                }
             });
 
             document.querySelectorAll('.dept-filter-btn').forEach((btn) => {
@@ -322,8 +519,8 @@
                         const active = b === btn;
                         b.setAttribute('aria-pressed', active ? 'true' : 'false');
                         b.className = active
-                            ? 'dept-filter-btn min-h-[36px] shrink-0 rounded-md bg-[#FB923C] px-2.5 text-xs font-semibold text-[#09090B]'
-                            : 'dept-filter-btn min-h-[36px] shrink-0 rounded-md border border-[#272A34] bg-[#121318] px-2.5 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2028]';
+                            ? 'dept-filter-btn min-h-[30px] rounded-md bg-[#FB923C] px-2 text-[11px] font-semibold text-[#09090B]'
+                            : 'dept-filter-btn min-h-[30px] rounded-md border border-[#272A34] bg-[#121318] px-2 text-[11px] font-medium text-[#CBD5E1] hover:bg-[#1E2028]';
                     });
                     sceneHandle?.focusDepartment(zone);
                 });
@@ -342,7 +539,7 @@
                 window.addEventListener('load', mount3D, { once: true });
             }
 
-            pollTimer = setInterval(pollState, 15000);
+            pollTimer = setInterval(pollState, 12000);
             window.addEventListener('beforeunload', () => {
                 if (pollTimer) clearInterval(pollTimer);
                 sceneHandle?.dispose();

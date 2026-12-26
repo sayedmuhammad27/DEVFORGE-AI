@@ -14,22 +14,56 @@ export class OfficeCamera {
             180
         );
 
-        this.defaultPosition = new THREE.Vector3(30, 26, 32);
-        this.defaultTarget = new THREE.Vector3(0, 0.6, 0.5);
+        this.defaultPosition = new THREE.Vector3(31, 27, 37);
+        this.defaultTarget = new THREE.Vector3(0, 0.6, 2.8);
+        this.defaultZoom = 0.88;
         this.camera.position.copy(this.defaultPosition);
+        this.camera.zoom = this.defaultZoom;
+        this.camera.updateProjectionMatrix();
 
         this.controls = new OrbitControls(this.camera, domElement);
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.08;
         this.controls.target.copy(this.defaultTarget);
-        this.controls.minZoom = 0.65;
+        this.controls.minZoom = 0.58;
         this.controls.maxZoom = 2.8;
         this.controls.maxPolarAngle = Math.PI / 2.25;
-        this.controls.minPolarAngle = 0.35;
+        this.controls.minPolarAngle = 0.22;
         this.controls.enablePan = true;
         this.controls.update();
 
         this.transition = null;
+    }
+
+    setPreset(name, reduceMotion = false) {
+        const presets = {
+            overview: { pos: new THREE.Vector3(31, 27, 37), target: new THREE.Vector3(0, 0.6, 2.8), zoom: this.defaultZoom },
+            plan: { pos: new THREE.Vector3(0, 48, 3.0), target: new THREE.Vector3(0, 0, 2.8), zoom: 0.9 },
+            closeup: { pos: new THREE.Vector3(16, 15, 20), target: new THREE.Vector3(0, 0.8, 3.0), zoom: 1.48 },
+            lobby: { pos: new THREE.Vector3(15, 14, 33), target: new THREE.Vector3(0, 0.8, 16.5), zoom: 1.42 },
+        };
+        const p = presets[name] || presets.overview;
+
+        if (reduceMotion) {
+            this.controls.target.copy(p.target);
+            this.camera.position.copy(p.pos);
+            this.camera.zoom = p.zoom;
+            this.camera.updateProjectionMatrix();
+            this.controls.update();
+            this.transition = null;
+            return;
+        }
+
+        this.transition = {
+            startTime: performance.now(),
+            duration: 620,
+            fromTarget: this.controls.target.clone(),
+            toTarget: p.target.clone(),
+            fromPos: this.camera.position.clone(),
+            toPos: p.pos.clone(),
+            fromZoom: this.camera.zoom,
+            toZoom: p.zoom,
+        };
     }
 
     resize(width, height) {
@@ -72,7 +106,7 @@ export class OfficeCamera {
         if (reduceMotion) {
             this.controls.target.copy(this.defaultTarget);
             this.camera.position.copy(this.defaultPosition);
-            this.camera.zoom = 1;
+            this.camera.zoom = this.defaultZoom;
             this.camera.updateProjectionMatrix();
             this.controls.update();
             this.transition = null;
@@ -87,7 +121,7 @@ export class OfficeCamera {
             fromPos: this.camera.position.clone(),
             toPos: this.defaultPosition.clone(),
             fromZoom: this.camera.zoom,
-            toZoom: 1,
+            toZoom: this.defaultZoom,
         };
     }
 
