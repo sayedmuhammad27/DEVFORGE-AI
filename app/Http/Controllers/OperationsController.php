@@ -123,6 +123,7 @@ class OperationsController extends Controller
             'telegram_webhook_secret' => ['nullable', 'string', 'max:255'],
             'workflow_tick_secret' => ['nullable', 'string', 'max:255'],
             'figcraft_mcp_url' => ['nullable', 'url', 'max:255'],
+            'figcraft_cli_path' => ['nullable', 'string', 'max:255'],
         ]);
 
         CompanySetting::setValue('company_name', $data['company_name'], 'general', 'string');
@@ -134,7 +135,9 @@ class OperationsController extends Controller
         CompanySetting::setValue('block_release_on_critical', $request->boolean('block_release_on_critical'), 'quality', 'boolean');
         CompanySetting::setValue('telegram_allowed_user_ids', trim((string) ($data['telegram_allowed_user_ids'] ?? '')), 'integrations', 'string');
         CompanySetting::setValue('telegram_auto_dispatch_llm', $request->boolean('telegram_auto_dispatch_llm'), 'integrations', 'boolean');
+        CompanySetting::setValue('enable_agent_web_browser', $request->boolean('enable_agent_web_browser'), 'orchestration', 'boolean');
         CompanySetting::setValue('figcraft_mcp_url', trim((string) ($data['figcraft_mcp_url'] ?? '')), 'integrations', 'string');
+        CompanySetting::setValue('figcraft_cli_path', trim((string) ($data['figcraft_cli_path'] ?? '')), 'integrations', 'string');
 
         if (filled($data['telegram_bot_token'] ?? null)) {
             CompanySetting::setSecret('telegram_bot_token', trim((string) $data['telegram_bot_token']), 'integrations', 'Encrypted Telegram Bot API token.');

@@ -9,6 +9,7 @@
             'heading' => null,
             'items' => [
                 ['label' => 'Virtual Office', 'route' => 'office.index', 'match' => 'office.*'],
+                ['label' => 'Front Office (CRM)', 'route' => 'crm.index', 'match' => 'crm.*'],
                 ['label' => 'Executive Dashboard', 'route' => 'dashboard', 'match' => 'dashboard'],
             ],
         ],

@@ -12,6 +12,10 @@ const STATUS_META = {
 
 // Distinct silhouette, chassis palette, accessory, and hand prop per AI employee.
 const ROBOT_PROFILES = {
+    'customer-relations-manager': {
+        shell: 0xf4f1ea, trim: 0x334155, primary: 0xf59e0b, secondary: 0x38bdf8,
+        accessory: 'concierge_headset', prop: 'tablet_chat', btnA: 0xf59e0b, btnB: 0x38bdf8,
+    },
     'ceo': {
         shell: 0x333947, trim: 0x181c24, primary: 0xeab308, secondary: 0xf8fafc,
         accessory: 'crown_rail', prop: 'briefcase', btnA: 0xeab308, btnB: 0x94a3b8,
@@ -171,6 +175,26 @@ function drawDotMatrixFace(canvas, status) {
 
 function addAccessory(bodyGroup, profile, jointMat, primaryMat, secondaryMat) {
     switch (profile.accessory) {
+        case 'concierge_headset': {
+            const band = new THREE.Mesh(new THREE.TorusGeometry(0.61, 0.04, 8, 22, Math.PI), primaryMat);
+            band.position.set(0, 0.14, 0);
+            bodyGroup.add(band);
+            const earL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.11, 12), primaryMat);
+            earL.rotation.z = Math.PI / 2;
+            earL.position.set(-0.61, 0.1, 0.02);
+            bodyGroup.add(earL);
+            const micBoom = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 0.035), jointMat);
+            micBoom.position.set(-0.46, 0.02, 0.34);
+            micBoom.rotation.y = 0.6;
+            bodyGroup.add(micBoom);
+            const micTip = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), secondaryMat);
+            micTip.position.set(-0.32, 0.02, 0.44);
+            bodyGroup.add(micTip);
+            const badge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.05), secondaryMat);
+            badge.position.set(0.28, -0.18, 0.44);
+            bodyGroup.add(badge);
+            break;
+        }
         case 'crown_rail': {
             const bar = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.12, 0.18), primaryMat);
             bar.position.set(0, 0.62, -0.05);
@@ -307,6 +331,17 @@ function addAccessory(bodyGroup, profile, jointMat, primaryMat, secondaryMat) {
 
 function addProp(rightArm, profile, jointMat, primaryMat, secondaryMat) {
     switch (profile.prop) {
+        case 'tablet_chat': {
+            const pad = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.32, 0.04), jointMat);
+            pad.position.set(0.14, -0.22, 0.4);
+            pad.rotation.x = -0.35;
+            rightArm.add(pad);
+            const chatBubble = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.22), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+            chatBubble.position.set(0.14, -0.21, 0.425);
+            chatBubble.rotation.x = -0.35;
+            rightArm.add(chatBubble);
+            break;
+        }
         case 'briefcase': {
             const caseMesh = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.09), primaryMat);
             caseMesh.position.set(0.16, -0.34, 0.38);

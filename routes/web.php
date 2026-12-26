@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CommunicationController;
+use App\Http\Controllers\CrmController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\EmployeeController;
@@ -45,6 +46,10 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
     Route::get('/api/office/state', OfficeStateController::class)->name('api.office.state');
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/crm', [CrmController::class, 'index'])->name('crm.index');
+    Route::post('/crm/new', [CrmController::class, 'newConversation'])->name('crm.new');
+    Route::post('/crm/{conversation}/send', [CrmController::class, 'send'])->name('crm.send');
+    Route::post('/crm/{conversation}/submit-brief', [CrmController::class, 'submitBrief'])->name('crm.submit-brief');
 
     Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
     Route::get('/employees/{agent:slug}', [EmployeeController::class, 'show'])->name('employees.show');
@@ -78,6 +83,7 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
     Route::get('/design-board', [QualitySecurityController::class, 'designBoard'])->name('design-board.index');
     Route::post('/design-board/search', [QualitySecurityController::class, 'searchDesignSkill'])->name('design-board.search');
     Route::post('/design-board/sketches', [QualitySecurityController::class, 'createDesignSketch'])->name('design-board.sketches.store');
+    Route::get('/design-board/sketches/{sketch}/png', [QualitySecurityController::class, 'sketchPng'])->name('design-board.sketches.png');
     Route::post('/design-board/sketches/{sketch}/feedback', [QualitySecurityController::class, 'submitDesignFeedback'])->name('design-board.sketches.feedback');
     Route::get('/knowledge', [QualitySecurityController::class, 'knowledge'])->name('knowledge.index');
     Route::get('/skills', [QualitySecurityController::class, 'skills'])->name('skills.index');

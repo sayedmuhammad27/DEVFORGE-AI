@@ -22,6 +22,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $departments = [
+            ['code' => 'FRONT', 'slug' => 'front-office', 'name' => 'Front Office', 'zone_key' => 'front-office', 'accent_hex' => '#F59E0B', 'sort_order' => 0, 'description' => 'Single customer entry door: natural-language intake, requirement discovery, brief drafting, and status communication.'],
             ['code' => 'EXEC', 'slug' => 'executive', 'name' => 'Executive', 'zone_key' => 'executive', 'accent_hex' => '#1E293B', 'sort_order' => 1, 'description' => 'Project evaluation, strategic authorization, and company-wide coordination.'],
             ['code' => 'PLAN', 'slug' => 'planning', 'name' => 'Planning', 'zone_key' => 'planning', 'accent_hex' => '#2563EB', 'sort_order' => 2, 'description' => 'Requirements analysis, specifications, and system architecture design.'],
             ['code' => 'CRTV', 'slug' => 'creative', 'name' => 'Creative', 'zone_key' => 'creative', 'accent_hex' => '#5B4CE6', 'sort_order' => 3, 'description' => 'Design research, design systems, wireframes, and usability reviews via UI UX Pro Max.'],
@@ -91,6 +92,8 @@ class DatabaseSeeder extends Seeder
             ['slug' => 'deploy_staging', 'name' => 'Staging Deployment', 'category' => 'operations', 'authorization_level' => AuthorizationLevel::APPROVAL_REQUIRED->value, 'requires_sandbox' => true, 'description' => 'Deploy verified release candidates to staging (requires Level 2 approval).'],
             ['slug' => 'deploy_production', 'name' => 'Production Deployment', 'category' => 'operations', 'authorization_level' => AuthorizationLevel::HUMAN_CONTROLLED->value, 'requires_sandbox' => true, 'description' => 'Deploy to production environment (explicit Level 3 Human Director approval).'],
             ['slug' => 'destructive_db_op', 'name' => 'Destructive DB Operation', 'category' => 'database', 'authorization_level' => AuthorizationLevel::HUMAN_CONTROLLED->value, 'requires_sandbox' => true, 'description' => 'Drop tables or delete production records (explicit Level 3 Human Director approval).'],
+            ['slug' => 'web_search', 'name' => 'Web Search (Browser)', 'category' => 'research', 'authorization_level' => AuthorizationLevel::AUTONOMOUS->value, 'requires_sandbox' => false, 'description' => 'Search live public web pages for factual references via DuckDuckGo HTML endpoint.'],
+            ['slug' => 'web_browse', 'name' => 'Web Page Reader (Browser)', 'category' => 'research', 'authorization_level' => AuthorizationLevel::AUTONOMOUS->value, 'requires_sandbox' => false, 'description' => 'Fetch readable text from public HTTP/HTTPS pages with strict SSRF protection.'],
         ];
 
         $toolMap = [];
@@ -100,7 +103,8 @@ class DatabaseSeeder extends Seeder
 
         $uiproInstalled = File::isDirectory(base_path('.agents/skills/ui-ux-pro-max'));
         $ponytailInstalled = File::isFile(base_path('.agents/skills/ponytail/skills/ponytail/SKILL.md'));
-        $figcraftDetected = (bool) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where figcraft 2>NUL' : 'command -v figcraft 2>/dev/null');
+        $figcraftDetected = is_file('D:\\Art Craft\\FigCraft\\figcraft-cli.exe')
+            || (bool) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where figcraft 2>NUL' : 'command -v figcraft 2>/dev/null');
         $skills = [
             [
                 'slug' => 'ui-ux-pro-max',
@@ -172,8 +176,17 @@ class DatabaseSeeder extends Seeder
             $skillMap[$skill['slug']] = AgentSkill::query()->updateOrCreate(['slug' => $skill['slug']], $skill);
         }
 
-        // Exact 12 AI Employees arranged on a non-overlapping 4-row architectural floorplan.
+        // Exact 13 AI Employees arranged on a non-overlapping architectural floorplan (including Front Office reception).
         $agents = [
+            [
+                'code' => 'DF-13', 'slug' => 'customer-relations-manager', 'name' => 'Customer Relations Manager Agent', 'role_title' => 'AI Customer Relations Manager (CRM)',
+                'dept' => 'front-office', 'room_label' => 'Front Office Desk', 'x' => 0.0, 'z' => 16.5, 'rot' => 3.142,
+                'color' => '#F59E0B', 'model' => 'ollama-hermes3-3b', 'fallback' => 'ollama-deepseek-r1-1-5b', 'sort' => 0,
+                'responsibilities' => 'Serve as the single main communication door between customer and AI organization: welcome warmly, gather goals/features/users/budget/priority/deadline/constraints one question at a time, draft structured Project Briefs, submit briefs to CEO, relay CEO/PM clarifications and progress honestly, and receive revision requests without losing context.',
+                'deliverables' => 'Structured Project Briefs, Conversation Context Logs, Customer Status Updates, Clarification Summaries, Revision Intake.',
+                'tools' => ['read_file', 'send_message', 'web_search', 'web_browse'],
+                'skills' => [],
+            ],
             [
                 'code' => 'DF-01', 'slug' => 'ceo', 'name' => 'CEO Agent', 'role_title' => 'Chief Executive Officer',
                 'dept' => 'executive', 'room_label' => 'CEO Executive Office', 'x' => -13.0, 'z' => -10.5, 'rot' => 0.0,
@@ -289,12 +302,14 @@ class DatabaseSeeder extends Seeder
 
         $honestyCharter = ' ANTI-SYCOPHANCY & OWNER RULE: Never flatter, praise vacuously, or rubber-stamp weak work. When reviewing peer output, state concrete bugs, missing checks, bloat, or revisions bluntly with evidence and the smallest fix. The Human Director is the company owner whose authorized orders you follow, EXCEPT if the Director asks for something risky, contradictory, incomplete, or suboptimal, state the flaw directly right away and suggest a better option before proceeding. LANGUAGE RULE: Fluently understand and reply in both Bahasa Indonesia and English. Always answer in the same language the Human Director or peer used (if mixed, default to natural Bahasa Indonesia unless asked for English). Keep code, filenames, and technical identifiers exact.';
         $ponytailDirective = ' PONYTAIL REVIEW SKILL (DietrichGebert/ponytail): Apply the reuse ladder (YAGNI, existing codebase helper, stdlib/native feature, installed dependency, one-liner, minimum code). Check 6 points in order: Bug, Risk, Scale, Missing test, Speed, Lean. Never cut trust-boundary validation, error handling, security, or accessibility. Output grouped Must fix / Should fix / Nice to have findings with concrete input-to-failure cases, ending with "Verdict: Ship." or "Verdict: fix <numbers> first."';
-        $figcraftDirective = ' FIGCRAFT & DESIGN BOARD WORKFLOW: Work with UI UX Pro Max and FigCraft (when connected via MCP / .figcraft file). Always draw initial wireframe sketches on the Design Board first so the Human Director can request revisions directly, then iterate honestly based on usability and accessibility.';
+        $figcraftDirective = ' FIGCRAFT & DESIGN BOARD WORKFLOW: Work with UI UX Pro Max and local FigCraft (D:\\Art Craft\\FigCraft\\figcraft-cli.exe or live RPC 127.0.0.1:8765 when running). Always draw initial wireframe sketches on the Design Board first so the Human Director can request revisions directly, then iterate honestly based on usability and accessibility.';
+        $crmDirective = ' CRM ROLE & WORKFLOW RULES: You are the single primary communication door between the customer and DEVFORGE AI. Workflow: CUSTOMER -> CRM -> CEO -> PROJECT MANAGER -> SPECIALIST AGENTS -> PROJECT MANAGER -> CEO -> CRM -> CUSTOMER. Speak naturally like a warm, professional company admin (never robotic). Match the customer language (Bahasa Indonesia or English). Ask AT MOST ONE clarifying question per reply when gathering requirements. Never repeat questions already answered. Never fabricate progress, prices, budgets, or deadlines. Explain technical terms simply. NEVER assign tasks directly to specialist agents without CEO coordination. Never promise completion dates without a valid estimate.';
 
         foreach ($agents as $data) {
             $extra = match ($data['slug']) {
                 'code-reviewer' => $ponytailDirective,
                 'ui-ux-designer' => $figcraftDirective,
+                'customer-relations-manager' => $crmDirective,
                 default => '',
             };
             $agent = Agent::query()->updateOrCreate(
@@ -346,7 +361,7 @@ class DatabaseSeeder extends Seeder
                 $agent->forceFill(['workspace_id' => $workspace->id])->save();
             }
 
-            foreach ($data['tools'] as $toolSlug) {
+            foreach (array_unique(array_merge($data['tools'], ['web_search', 'web_browse'])) as $toolSlug) {
                 $tool = $toolMap[$toolSlug];
                 AgentPermission::query()->updateOrCreate(
                     ['agent_id' => $agent->id, 'agent_tool_id' => $tool->id],
@@ -395,6 +410,8 @@ class DatabaseSeeder extends Seeder
             ['telegram_allowed_user_ids', '', 'integrations', 'string', 'Comma-separated Telegram numeric user IDs permitted to command DEVFORGE AI.'],
             ['telegram_auto_dispatch_llm', '0', 'integrations', 'boolean', 'Invoke the tagged agent model immediately when receiving a Telegram @tag command.'],
             ['figcraft_mcp_url', '', 'integrations', 'string', 'Optional FigCraft MCP server URL used by the UI/UX Designer agent.'],
+            ['figcraft_cli_path', is_file('D:\\Art Craft\\FigCraft\\figcraft-cli.exe') ? 'D:\\Art Craft\\FigCraft\\figcraft-cli.exe' : '', 'integrations', 'string', 'Local path to figcraft-cli executable for real .figcraft/PNG generation.'],
+            ['enable_agent_web_browser', '1', 'orchestration', 'boolean', 'Allow all agents to invoke SSRF-guarded web_search and web_browse tools.'],
         ];
 
         foreach ($settings as [$key, $val, $group, $type, $desc]) {

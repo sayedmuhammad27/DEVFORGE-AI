@@ -1,13 +1,14 @@
 <x-layouts.app title="Departments & Organization Chart">
     <x-page-header
         title="Departments & Organization Chart"
-        description="Reporting hierarchy from Human Director through the 6 departments and 12 retro-robot AI employees."
+        description="Reporting hierarchy from Human Director through 7 departments and 13 retro-robot AI employees (including Front Office CRM)."
     />
 
     <x-panel :accent="true" class="mb-6 p-5">
-        <p class="text-xs font-semibold text-[#FB923C]">Top Authority</p>
-        <p class="mt-1 text-base font-bold text-[#F4F4F5]">Human Director & Owner</p>
+        <p class="text-xs font-semibold text-[#FB923C]">Top Authority &amp; Communication Flow</p>
+        <p class="mt-1 text-base font-bold text-[#F4F4F5]">Human Director &amp; Owner</p>
         <p class="text-xs text-[#A1A1AA]">Authorizes Level 2 and Level 3 operations, assigns AI models, and approves production releases.</p>
+        <p class="mt-2 font-mono text-[11px] text-[#CBD5E1]">CUSTOMER -> CRM (Front Office) -> CEO -> Project Manager -> Specialist Agents -> Project Manager -> CEO -> CRM -> CUSTOMER</p>
     </x-panel>
 
     <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">

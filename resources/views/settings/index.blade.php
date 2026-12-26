@@ -79,9 +79,15 @@
                 </div>
 
                 <div class="space-y-2 border-t border-[#272A34] pt-4">
-                    <h3 class="text-xs font-bold uppercase tracking-wide text-[#CBD5E1]">FigCraft MCP (UI/UX Designer)</h3>
+                    <h3 class="text-xs font-bold uppercase tracking-wide text-[#CBD5E1]">Local FigCraft &amp; Agent Web Browser</h3>
+                    <label for="figcraft_cli_path" class="block text-xs font-medium text-[#F4F4F5]">FigCraft CLI Path (local .figcraft &amp; PNG generation)</label>
+                    <input id="figcraft_cli_path" name="figcraft_cli_path" type="text" value="{{ old('figcraft_cli_path', $map->get('figcraft_cli_path')?->value ?? '') }}" placeholder="D:\Art Craft\FigCraft\figcraft-cli.exe" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
                     <label for="figcraft_mcp_url" class="block text-xs font-medium text-[#F4F4F5]">FigCraft MCP Server URL (optional)</label>
                     <input id="figcraft_mcp_url" name="figcraft_mcp_url" type="url" value="{{ old('figcraft_mcp_url', $map->get('figcraft_mcp_url')?->value ?? '') }}" placeholder="http://127.0.0.1:4141/mcp" class="mt-1 block min-h-[42px] w-full rounded-lg border border-[#343846] bg-[#181A22] px-3 font-mono text-xs text-[#F4F4F5] placeholder:text-[#71717A]">
+                    <label for="enable_agent_web_browser" class="flex min-h-[36px] items-center gap-2 text-xs text-[#F4F4F5]">
+                        <input id="enable_agent_web_browser" name="enable_agent_web_browser" type="checkbox" value="1" @checked(($map->get('enable_agent_web_browser')?->value ?? '1') === '1') class="h-4 w-4 accent-[#FB923C]">
+                        <span>Enable SSRF-guarded Web Browser/Search access for all 13 agents</span>
+                    </label>
                 </div>
 
                 <div class="space-y-2 border-t border-[#272A34] pt-4">

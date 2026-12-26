@@ -4,17 +4,17 @@ export function buildOfficeEnvironment() {
     const group = new THREE.Group();
     group.name = 'office_environment';
 
-    const baseGeo = new THREE.BoxGeometry(40.8, 1.25, 31.8);
+    const baseGeo = new THREE.BoxGeometry(40.8, 1.25, 37.8);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x11131a, roughness: 0.88, metalness: 0.14 });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.set(0, -0.78, 0);
+    baseMesh.position.set(0, -0.78, 3.0);
     baseMesh.receiveShadow = true;
     group.add(baseMesh);
 
-    const floorGeo = new THREE.BoxGeometry(39.4, 0.25, 30.4);
+    const floorGeo = new THREE.BoxGeometry(39.4, 0.25, 36.4);
     const floorMat = new THREE.MeshStandardMaterial({ color: 0x1a1e28, roughness: 0.82, metalness: 0.08 });
     const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.position.set(0, -0.125, 0);
+    floor.position.set(0, -0.125, 3.0);
     floor.receiveShadow = true;
     group.add(floor);
 
@@ -25,6 +25,7 @@ export function buildOfficeEnvironment() {
         { x: 13.0, z: -3.0, w: 6.2, d: 5.6, color: 0x222732 },
         { x: -9.0, z: 10.5, w: 17.8, d: 5.6, color: 0x1d2533 },
         { x: 9.0, z: 10.5, w: 17.8, d: 5.6, color: 0x1c2b29 },
+        { x: 0.0, z: 16.5, w: 7.4, d: 5.4, color: 0x2d2316 },
     ];
 
     for (const pad of zonePads) {
@@ -50,14 +51,14 @@ export function buildOfficeEnvironment() {
     backTrim.position.set(0, 3.02, -15.05);
     group.add(backTrim);
 
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.0, 30.4), wallMat);
-    leftWall.position.set(-19.55, 1.5, 0);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.0, 36.4), wallMat);
+    leftWall.position.set(-19.55, 1.5, 3.0);
     leftWall.castShadow = true;
     leftWall.receiveShadow = true;
     group.add(leftWall);
 
-    const leftTrim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 30.4), trimMat);
-    leftTrim.position.set(-19.55, 3.02, 0);
+    const leftTrim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 36.4), trimMat);
+    leftTrim.position.set(-19.55, 3.02, 3.0);
     group.add(leftTrim);
 
     const plantCoords = [

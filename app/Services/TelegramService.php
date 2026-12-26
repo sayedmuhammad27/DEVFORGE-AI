@@ -13,6 +13,13 @@ use Throwable;
 class TelegramService
 {
     public const TAG_ALIASES = [
+        'crm' => 'customer-relations-manager',
+        'admin' => 'customer-relations-manager',
+        'cs' => 'customer-relations-manager',
+        'resepsionis' => 'customer-relations-manager',
+        'customer' => 'customer-relations-manager',
+        'frontoffice' => 'customer-relations-manager',
+        'customer-relations-manager' => 'customer-relations-manager',
         'ceo' => 'ceo',
         'pm' => 'project-manager',
         'manager' => 'project-manager',
@@ -70,6 +77,7 @@ class TelegramService
         private readonly AuditService $audit,
         private readonly TelegramMessenger $messenger,
         private readonly AutonomousWorkflowService $workflow,
+        private readonly CrmService $crm,
     ) {}
 
     public function detectLanguage(string $text): string
@@ -121,6 +129,7 @@ class TelegramService
 
         $chatId = (string) $msg['chat']['id'];
         $fromUserId = isset($msg['from']['id']) ? (string) $msg['from']['id'] : '';
+        $customerName = trim((string) (data_get($msg, 'from.first_name', '').' '.data_get($msg, 'from.last_name', ''))) ?: 'Customer';
         $text = trim((string) $msg['text']);
         $taggedSlugs = $this->parseTaggedSlugs($text);
 
@@ -153,7 +162,7 @@ class TelegramService
         }
 
         $project = null;
-        $reply = $this->processCommand($text, $taggedSlugs, $director, $chatId, $project);
+        $reply = $this->processCommand($text, $taggedSlugs, $director, $chatId, $customerName, $project);
 
         TelegramMessage::query()->create([
             'telegram_update_id' => $updateId,
@@ -213,36 +222,40 @@ class TelegramService
     }
 
     /** @param array<int, string> $taggedSlugs */
-    private function processCommand(string $text, array $taggedSlugs, ?User $director, string $chatId, ?Project &$project): string
+    private function processCommand(string $text, array $taggedSlugs, ?User $director, string $chatId, string $customerName, ?Project &$project): string
     {
         $lower = strtolower($text);
         $lang = $this->detectLanguage($text);
         $isId = $lang === 'id';
 
+        if (in_array($lower, ['/reset', '/newchat', '/percakapanbaru'], true)) {
+            $this->crm->startNewConversation('telegram', $chatId, $customerName, $director, $lang);
+
+            return $isId
+                ? 'Percakapan CRM baru dimulai. Halo! Silakan ceritakan kebutuhan atau proyek yang ingin Anda diskusikan dengan bahasa biasa.'
+                : 'Started a fresh CRM conversation. Hi! Tell me what project or question you would like to discuss in plain language.';
+        }
+
         if (in_array($lower, ['/start', '/help', '/bantuan', '/mulai'], true)) {
             return implode("\n", [
-                'DEVFORGE AI Telegram Control Ready (ID / EN | Full Auto).',
+                'DEVFORGE AI Front Office (CRM) Ready (ID / EN | Full Auto).',
+                '',
+                'Bicara langsung seperti chat dengan admin perusahaan (tanpa perlu slash command):',
+                'CRM memahami kebutuhan Anda secara bertahap, menyusun Project Brief, lalu meneruskannya ke CEO -> PM -> tim spesialis.',
                 '',
                 'Bahasa Indonesia:',
-                '- /template (template brief lengkap 12 agent)',
-                '- /proyek Nama | Deskripsi brief lengkap (otomatis evaluasi CEO + susun rencana PM)',
-                '- /aktif atau /kerja (lihat apa yang sedang dikerjakan tiap agent)',
-                '- /lanjut atau /auto (jalankan langkah agent berikutnya sekarang)',
+                '- /template (template brief lengkap 12+ agent)',
+                '- /proyek Nama | Brief lengkap (langsung kirim ke CEO)',
+                '- /aktif atau /kerja (status live tiap agent)',
+                '- /lanjut atau /auto (jalankan/ulangi langkah berikutnya)',
                 '- /laporan atau /status (laporan PM dari database asli)',
-                '- /rapat @pm @backend Topik (kumpulkan agent di ruang rapat)',
-                '- /selesairapat (kembalikan agent ke meja)',
-                '- Balas langsung dengan bahasa biasa untuk approval, saran AI, atau revisi desain.',
+                '- /rapat @pm @backend Topik | /selesairapat',
+                '- /reset (mulai percakapan CRM baru)',
                 '',
                 'English:',
-                '- /template (complete 12-agent brief template)',
-                '- /project Name | Detailed brief (auto CEO eval + PM plan)',
-                '- /active (live view of what every agent is working on)',
-                '- /continue or /next (run the next queued agent step)',
-                '- /report or /status (live PM report from database)',
-                '- /meeting @pm @backend Topic | /endmeeting',
-                '- Reply naturally to approvals, AI suggestions, or design sketches.',
+                '- Just chat naturally with our CRM agent, or use /project, /template, /active, /continue, /report, /meeting, /endmeeting, /reset.',
                 '',
-                'Tags (ID/EN): @ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@db/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua',
+                'Tags (ID/EN): @crm/@admin/@cs @ceo @pm/@manajer @ba/@analis @architect/@arsitek @uiux/@desainer @frontend/@tampilan @backend/@server @database/@db/@basisdata @qa/@penguji @security/@keamanan @reviewer/@peninjau @devops @all/@semua',
             ]);
         }
 
@@ -317,6 +330,7 @@ class TelegramService
             }
             $project = $this->orchestrator->createProjectFromBrief($director, $name, $brief, 'normal', 'laravel-livewire-tailwind');
             $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
+            $this->crm->recordExternalProject('telegram', $chatId, $project, $brief, $director, $lang);
 
             if ((bool) CompanySetting::getValue('telegram_auto_dispatch_llm', false)) {
                 return $this->workflow->startAutonomousProject($project, $chatId, $lang)['message'];
@@ -375,31 +389,16 @@ class TelegramService
             return implode("\n\n", $replies);
         }
 
-        if ($director) {
-            $natural = $this->workflow->handleNaturalReply($director, $chatId, $text, $lang);
-            if ($natural !== null) {
-                $project = $natural['project'];
+        // Route ALL natural human messages through the AI Customer Relations Manager (CRM) with persistent conversation context!
+        if ($director && ! str_starts_with($text, '/')) {
+            $crmRes = $this->crm->handleCustomerMessage('telegram', $chatId, $text, $customerName, $director, $lang);
+            $project = $crmRes['project'];
 
-                return $natural['reply'];
-            }
-        }
-
-        if ($director && mb_strlen($text) >= 15) {
-            $name = mb_substr(trim(strtok($text, "\n") ?: $text), 0, 60);
-            $project = $this->orchestrator->createProjectFromBrief($director, $name, $text, 'normal', 'laravel-livewire-tailwind');
-            $project->forceFill(['auto_mode' => true, 'telegram_chat_id' => $chatId])->save();
-
-            if ((bool) CompanySetting::getValue('telegram_auto_dispatch_llm', false)) {
-                return $this->workflow->startAutonomousProject($project, $chatId, $lang)['message'];
-            }
-
-            return $isId
-                ? "Brief diterima sebagai proyek {$project->code} ({$project->name}) dan diteruskan ke @ceo.\nTip: tag agent dengan @pm/@manajer, @uiux/@desainer, @backend/@server, @reviewer/@peninjau."
-                : "Brief received as project {$project->code} ({$project->name}) and routed to @ceo.\nTip: tag agents anytime with @pm, @uiux, @backend, @reviewer, etc.";
+            return $crmRes['reply'];
         }
 
         return $isId
-            ? 'Pesan belum dikenali. Kirim /bantuan atau /template untuk melihat daftar perintah dan format brief.'
-            : 'Unrecognized message. Send /help or /template to see commands and brief format.';
+            ? 'Perintah tidak dikenali. Kirim /bantuan atau langsung chat dengan bahasa biasa kepada CRM kami.'
+            : 'Command not recognized. Send /help or just chat naturally with our CRM agent.';
     }
 }

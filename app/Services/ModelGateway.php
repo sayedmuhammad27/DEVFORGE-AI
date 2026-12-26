@@ -82,7 +82,59 @@ class ModelGateway
             $attemptTimeout = $provider->is_local ? 180 : min(25, max(8, $remaining));
 
             try {
-                $result = $this->dispatchToProvider($config, (string) $agent->system_prompt, $userPrompt, $context, $attemptTimeout);
+                $webEnabled = (bool) \App\Models\CompanySetting::getValue('enable_agent_web_browser', true);
+                $canSearch = $webEnabled && $agent->canUseTool('web_search');
+                $canBrowse = $webEnabled && $agent->canUseTool('web_browse');
+                $toolHint = '';
+                if ($canSearch || $canBrowse) {
+                    $allowed = array_filter([
+                        $canSearch ? '`[WEB_SEARCH]: <short query>`' : null,
+                        $canBrowse ? '`[WEB_FETCH]: <https://url>`' : null,
+                    ]);
+                    $toolHint = "\n\n[Optional web tools: only if you genuinely need live external facts, reply with a single line starting with ".implode(' or ', $allowed).' and wait for the result.]';
+                }
+
+                $workingPrompt = $userPrompt.$toolHint;
+                $totalPromptTokens = 0;
+                $totalCompletionTokens = 0;
+                $result = ['content' => '', 'prompt_tokens' => 0, 'completion_tokens' => 0];
+                $web = app(WebResearchService::class);
+
+                for ($hop = 0; $hop < 3; $hop++) {
+                    $step = $this->dispatchToProvider($config, (string) $agent->system_prompt, $workingPrompt, $context, $attemptTimeout);
+                    $totalPromptTokens += $step['prompt_tokens'];
+                    $totalCompletionTokens += $step['completion_tokens'];
+                    $result = $step;
+
+                    if ($hop >= 2 || (! $canSearch && ! $canBrowse)) {
+                        break;
+                    }
+
+                    $contentText = (string) $step['content'];
+                    if ($canSearch && preg_match('/^\[WEB_SEARCH\]\s*:\s*(.+)$/im', $contentText, $wm)) {
+                        $query = trim($wm[1]);
+                        $sr = $web->search($query, 5);
+                        $this->audit->recordAgentAction($agent, 'web.search', 'agent_run', $run->id, 'info', ['query' => mb_substr($query, 0, 120), 'ok' => $sr['ok']], $project?->id);
+                        $workingPrompt .= "\n\nTool result ({$query}):\n".$web->formatSearchSummary($sr)."\nNow give your final answer based only on real results above (do not invent data).";
+                        continue;
+                    }
+
+                    if ($canBrowse && preg_match('/^\[WEB_FETCH\]\s*:\s*(https?:\/\/\S+)$/im', $contentText, $fm)) {
+                        $targetUrl = trim($fm[1]);
+                        $pr = $web->fetchPage($targetUrl);
+                        $this->audit->recordAgentAction($agent, 'web.fetch', 'agent_run', $run->id, 'info', ['url' => mb_substr($targetUrl, 0, 180), 'ok' => $pr['ok']], $project?->id);
+                        $excerpt = $pr['ok']
+                            ? "Page title: {$pr['title']}\nURL: {$pr['url']}\nExcerpt:\n{$pr['text']}"
+                            : "Web fetch blocked/failed honestly: {$pr['error']}";
+                        $workingPrompt .= "\n\nTool result:\n{$excerpt}\nNow give your final answer honestly based on that excerpt.";
+                        continue;
+                    }
+
+                    break;
+                }
+
+                $result['prompt_tokens'] = $totalPromptTokens;
+                $result['completion_tokens'] = $totalCompletionTokens;
                 $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
                 $totalTokens = $result['prompt_tokens'] + $result['completion_tokens'];
                 $cost = $config->estimateCost($result['prompt_tokens'], $result['completion_tokens']);

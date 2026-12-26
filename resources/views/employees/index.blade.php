@@ -1,7 +1,7 @@
 <x-layouts.app title="AI Employees">
     <x-page-header
         title="AI Employees"
-        description="12 specialized retro-robot AI employees across 6 departments, each with an independent identity, workspace, and model configuration."
+        description="13 specialized retro-robot AI employees across 7 departments, each with an independent identity, workspace, web research access, and model configuration."
     >
         <x-slot:actions>
             <x-button variant="secondary" :href="route('departments.index')">Organization Chart</x-button>

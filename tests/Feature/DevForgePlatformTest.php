@@ -70,11 +70,12 @@ class DevForgePlatformTest extends TestCase
 
     public function test_seeded_organization_has_exact_12_agents_and_9_facilities(): void
     {
-        $this->assertSame(6, Department::query()->count());
-        $this->assertSame(12, Agent::query()->count());
+        $this->assertSame(7, Department::query()->count());
+        $this->assertSame(13, Agent::query()->count());
         $this->assertSame(9, SharedFacility::query()->count());
-        $this->assertSame(12, Agent::query()->whereNotNull('workspace_id')->count());
+        $this->assertSame(13, Agent::query()->whereNotNull('workspace_id')->count());
         $this->assertDatabaseHas('agent_skills', ['slug' => 'ui-ux-pro-max', 'is_mandatory' => true]);
+        $this->assertDatabaseHas('agents', ['slug' => 'customer-relations-manager', 'office_zone' => 'front-office']);
     }
 
     public function test_authentication_redirects_to_office_and_blocks_inactive_users(): void
@@ -99,6 +100,7 @@ class DevForgePlatformTest extends TestCase
 
         $routes = [
             '/office',
+            '/crm',
             '/dashboard',
             '/employees',
             '/employees/'.$ceo->slug,
@@ -133,7 +135,7 @@ class DevForgePlatformTest extends TestCase
         $res->assertOk()
             ->assertHeader('X-Content-Type-Options', 'nosniff')
             ->assertHeader('X-Frame-Options', 'DENY')
-            ->assertJsonCount(12, 'agents')
+            ->assertJsonCount(13, 'agents')
             ->assertJsonCount(9, 'facilities')
             ->assertJsonStructure(['timestamp', 'agents', 'departments', 'facilities', 'status_counts']);
     }
@@ -190,7 +192,7 @@ class DevForgePlatformTest extends TestCase
 
         $allOllama = Agent::query()->with('modelConfig.provider')->get()
             ->every(fn (Agent $a): bool => $a->modelConfig?->provider?->slug === 'ollama');
-        $this->assertTrue($allOllama, 'All 12 agents must default to local Ollama DeepSeek/Hermes models.');
+        $this->assertTrue($allOllama, 'All 13 agents must default to local Ollama DeepSeek/Hermes models.');
 
         $openrouterCfg = ModelConfig::query()->where('slug', 'openrouter-nemotron-reasoning-free')->firstOrFail();
         $ceo->forceFill(['model_config_id' => $openrouterCfg->id, 'fallback_model_config_id' => null])->save();

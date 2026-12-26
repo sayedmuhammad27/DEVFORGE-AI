@@ -614,7 +614,7 @@ class AutonomousWorkflowService
                 ? "\nSketsa Design Board v{$sketch->version} ({$sketch->source_mode}) diperbarui di kantor 3D & /design-board. Balas dengan catatan desain kapan saja untuk revisi."
                 : "\nDesign Board sketch v{$sketch->version} ({$sketch->source_mode}) updated in 3D office & /design-board. Reply with design notes anytime to revise.";
 
-            if ($sketch->source_mode === 'llm_ui_ux_pro_max') {
+            if (data_get($sketch->canvas_data, 'layout_source') === 'llm_ui_ux_pro_max' || $sketch->source_mode === 'llm_ui_ux_pro_max') {
                 $cd = $sketch->canvas_data ?? [];
                 $palette = (array) ($cd['palette'] ?? []);
                 $typo = (array) ($cd['typography'] ?? []);

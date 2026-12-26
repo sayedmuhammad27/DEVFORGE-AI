@@ -6,8 +6,8 @@
         <x-slot:actions>
             <div class="flex flex-wrap items-center gap-2">
                 <x-status-badge :variant="$installed ? 'working' : 'error'" :dot="true">{{ $installed ? 'UI UX Pro Max Ready' : 'UI UX Pro Max Missing' }}</x-status-badge>
-                <x-status-badge :variant="($figcraftBinary || $figcraftMcpUrl !== '') ? 'working' : 'thinking'">
-                    {{ $figcraftBinary ? 'FigCraft CLI Found' : ($figcraftMcpUrl !== '' ? 'FigCraft MCP Configured' : 'FigCraft External App Not Connected') }}
+                <x-status-badge :variant="($figcraftBinary || $figcraftMcpUrl !== '' || ($figcraftStatus['rpc_live'] ?? false)) ? 'working' : 'thinking'">
+                    {{ ($figcraftStatus['rpc_live'] ?? false) ? 'FigCraft Live RPC (8765)' : ($figcraftBinary ? 'FigCraft CLI Ready (Local)' : ($figcraftMcpUrl !== '' ? 'FigCraft MCP Configured' : 'FigCraft External App Not Connected')) }}
                 </x-status-badge>
             </div>
         </x-slot:actions>
@@ -125,7 +125,7 @@
                                     <div>
                                         <p class="text-sm font-bold text-[#F4F4F5]">{{ $sketch->title }} <span class="font-mono text-xs font-normal text-[#A1A1AA]">v{{ $sketch->version }}</span></p>
                                         <p class="mt-0.5 text-xs text-[#A1A1AA]">
-                                            {{ $sketch->project ? $sketch->project->code.' / ' : '' }}{{ $sketch->source_mode === 'llm_ui_ux_pro_max' ? 'AI Wireframe (UI UX Pro Max rules)' : ($sketch->source_mode === 'wireframe_draft' ? 'Structural wireframe draft' : $sketch->source_mode) }}
+                                            {{ $sketch->project ? $sketch->project->code.' / ' : '' }}{{ $sketch->source_mode === 'figcraft_local' ? 'Local FigCraft (.figcraft + PNG)' : ($sketch->source_mode === 'llm_ui_ux_pro_max' ? 'AI Wireframe (UI UX Pro Max rules)' : ($sketch->source_mode === 'wireframe_draft' ? 'Structural wireframe draft' : $sketch->source_mode)) }}
                                             @if ($sketch->figcraft_ref)
                                                 / <span class="font-mono text-[#CBD5E1]">{{ $sketch->figcraft_ref }}</span>
                                             @endif
@@ -135,17 +135,21 @@
                                 </div>
 
                                 <div class="mt-3 overflow-hidden rounded-lg border border-[#272A34] bg-[#09090B]">
-                                    <svg viewBox="0 0 {{ $cw }} {{ $ch }}" width="{{ $cw }}" height="{{ $ch }}" class="h-auto w-full" role="img" aria-label="Wireframe sketch for {{ $sketch->title }}">
-                                        <rect x="0" y="0" width="{{ $cw }}" height="{{ $ch }}" fill="{{ $palBg }}"/>
-                                        @foreach ($blocks as $b)
-                                            @php
-                                                $fill = ($b['tone'] ?? 'panel') === 'accent' ? '#1E1B2E' : (($b['tone'] ?? 'panel') === 'dark' ? '#121318' : $palSurface);
-                                                $stroke = ($b['tone'] ?? 'panel') === 'accent' ? $palAccent : '#343846';
-                                            @endphp
-                                            <rect x="{{ (int) $b['x'] }}" y="{{ (int) $b['y'] }}" width="{{ (int) $b['w'] }}" height="{{ (int) $b['h'] }}" rx="8" fill="{{ $fill }}" stroke="{{ $stroke }}" stroke-width="1.5"/>
-                                            <text x="{{ (int) $b['x'] + 12 }}" y="{{ (int) $b['y'] + 24 }}" fill="{{ $palText }}" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">{{ $b['label'] ?? '' }}</text>
-                                        @endforeach
-                                    </svg>
+                                    @if (! empty($canvas['figcraft_png']))
+                                        <img src="{{ route('design-board.sketches.png', $sketch) }}" width="{{ $cw }}" height="{{ $ch }}" alt="FigCraft rendered preview for {{ $sketch->title }}" class="h-auto w-full">
+                                    @else
+                                        <svg viewBox="0 0 {{ $cw }} {{ $ch }}" width="{{ $cw }}" height="{{ $ch }}" class="h-auto w-full" role="img" aria-label="Wireframe sketch for {{ $sketch->title }}">
+                                            <rect x="0" y="0" width="{{ $cw }}" height="{{ $ch }}" fill="{{ $palBg }}"/>
+                                            @foreach ($blocks as $b)
+                                                @php
+                                                    $fill = ($b['tone'] ?? 'panel') === 'accent' ? '#1E1B2E' : (($b['tone'] ?? 'panel') === 'dark' ? '#121318' : $palSurface);
+                                                    $stroke = ($b['tone'] ?? 'panel') === 'accent' ? $palAccent : '#343846';
+                                                @endphp
+                                                <rect x="{{ (int) $b['x'] }}" y="{{ (int) $b['y'] }}" width="{{ (int) $b['w'] }}" height="{{ (int) $b['h'] }}" rx="8" fill="{{ $fill }}" stroke="{{ $stroke }}" stroke-width="1.5"/>
+                                                <text x="{{ (int) $b['x'] + 12 }}" y="{{ (int) $b['y'] + 24 }}" fill="{{ $palText }}" font-size="12" font-family="Plus Jakarta Sans, system-ui, sans-serif">{{ $b['label'] ?? '' }}</text>
+                                            @endforeach
+                                        </svg>
+                                    @endif
                                 </div>
 
                                 @if ($palette !== [] || $typography !== [] || $components !== [])

@@ -185,6 +185,8 @@ class OfficeActivityService
             }
         }
 
+        $canvasData['layout_source'] = $sourceMode;
+
         $sketch = DesignSketch::query()->create([
             'project_id' => $project?->id,
             'agent_id' => $designer?->id,
@@ -198,6 +200,19 @@ class OfficeActivityService
         ]);
 
         if ($designer) {
+            $figcraft = app(FigcraftService::class);
+            if ($figcraft->cliBinaryPath() !== null) {
+                $rendered = $figcraft->renderSketch($sketch);
+                if ($rendered['ok'] && $rendered['figcraft_path']) {
+                    $sketch->forceFill([
+                        'figcraft_ref' => $rendered['figcraft_path'],
+                        'source_mode' => $rendered['mode'],
+                        'canvas_data' => array_merge($sketch->canvas_data ?? [], ['figcraft_png' => $rendered['png_rel']]),
+                    ])->save();
+                    $sourceMode = $rendered['mode'];
+                }
+            }
+
             $this->sendToDesignBoard($designer, "Drawing sketch v{$version}: {$sketchTitle}", $project, 120);
         }
 

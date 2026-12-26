@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\SecurityReport;
 use App\Models\TestReport;
 use App\Services\DesignSystemService;
+use App\Services\FigcraftService;
 use App\Services\OfficeActivityService;
 use App\Services\QualityGateService;
 use Illuminate\Http\RedirectResponse;
@@ -49,10 +50,27 @@ class QualitySecurityController extends Controller
         $projects = Project::query()->orderBy('name')->get();
         $designer = Agent::query()->where('slug', 'ui-ux-designer')->with('skills')->first();
         $sketches = DesignSketch::query()->with(['project', 'agent', 'feedback'])->latest()->get();
-        $figcraftMcpUrl = (string) CompanySetting::getValue('figcraft_mcp_url', '');
-        $figcraftBinary = (bool) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where figcraft 2>NUL' : 'command -v figcraft 2>/dev/null');
+        $figcraftStatus = app(FigcraftService::class)->status();
+        $figcraftMcpUrl = $figcraftStatus['mcp_url'];
+        $figcraftBinary = $figcraftStatus['cli_ready'];
 
-        return view('design-board.index', compact('installed', 'masterFiles', 'searchOutput', 'searchQuery', 'projects', 'designer', 'sketches', 'figcraftMcpUrl', 'figcraftBinary'));
+        return view('design-board.index', compact('installed', 'masterFiles', 'searchOutput', 'searchQuery', 'projects', 'designer', 'sketches', 'figcraftMcpUrl', 'figcraftBinary', 'figcraftStatus'));
+    }
+
+    public function sketchPng(DesignSketch $sketch)
+    {
+        $pngRel = (string) data_get($sketch->canvas_data, 'figcraft_png', '');
+        if ($pngRel === '' || str_contains($pngRel, '..')) {
+            abort(404);
+        }
+        $fullPath = base_path($pngRel);
+        $allowedRoot = realpath(base_path('agent-workspaces/ui-ux-designer/figcraft'));
+        $real = realpath($fullPath);
+        if (! $allowedRoot || ! $real || ! str_starts_with($real, $allowedRoot.DIRECTORY_SEPARATOR) || ! is_file($real)) {
+            abort(404);
+        }
+
+        return response()->file($real, ['Content-Type' => 'image/png']);
     }
 
     public function createDesignSketch(Request $request, OfficeActivityService $activity): RedirectResponse

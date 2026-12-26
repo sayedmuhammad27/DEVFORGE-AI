@@ -134,7 +134,11 @@ class AutonomousWorkflowTest extends TestCase
         $r1 = $workflow->advanceProject($project, '8002354200', 1, 'id');
         $this->assertSame('stepped', $r1['status']);
         $sketch = DesignSketch::query()->where('project_id', $project->id)->firstOrFail();
-        $this->assertSame('llm_ui_ux_pro_max', $sketch->source_mode);
+        $this->assertSame('llm_ui_ux_pro_max', data_get($sketch->canvas_data, 'layout_source'));
+        if (is_file('D:\\Art Craft\\FigCraft\\figcraft-cli.exe')) {
+            $this->assertSame('figcraft_local', $sketch->source_mode);
+            $this->assertStringEndsWith('.figcraft', (string) $sketch->figcraft_ref);
+        }
         $this->assertSame('#FB923C', data_get($sketch->canvas_data, 'palette.accent'));
         $this->assertSame('Plus Jakarta Sans', data_get($sketch->canvas_data, 'typography.heading'));
 
@@ -153,7 +157,7 @@ class AutonomousWorkflowTest extends TestCase
         ]);
 
         $sketch = app(OfficeActivityService::class)->createDesignSketch(null, 'Fallback Test', 'Draft notes', null, $this->director, true);
-        $this->assertSame('wireframe_draft', $sketch->source_mode);
+        $this->assertSame('wireframe_draft', data_get($sketch->canvas_data, 'layout_source'));
         $this->assertStringContainsString('Fallback structural draft', $sketch->summary);
     }
 
@@ -268,13 +272,13 @@ class AutonomousWorkflowTest extends TestCase
         ])->assertOk();
         $this->assertStringContainsString('Aktivitas Tim DEVFORGE AI', (string) $active->json('reply'));
 
-        // Open sketch exists, but a new project brief mentioning "tampilan" must create a project instead of stealing as design feedback.
+        // Open sketch exists, but a new project brief via /proyek mentioning "tampilan" creates a project instead of stealing as design feedback.
         app(OfficeActivityService::class)->createDesignSketch(null, 'Old Draft', 'Notes', null, $this->director, false);
         CompanySetting::setValue('telegram_auto_dispatch_llm', false, 'integrations', 'boolean');
 
         $this->withHeaders($headers)->postJson(route('api.telegram.webhook'), [
             'update_id' => 403,
-            'message' => ['chat' => ['id' => 8002354200], 'from' => ['id' => 8002354200], 'text' => 'Aplikasi toko kue dengan tampilan dark modern dan checkout cepat'],
+            'message' => ['chat' => ['id' => 8002354200], 'from' => ['id' => 8002354200], 'text' => '/proyek Toko Kue | Aplikasi toko kue dengan tampilan dark modern dan checkout cepat'],
         ])->assertOk();
         $this->assertSame(1, Project::query()->count());
 
